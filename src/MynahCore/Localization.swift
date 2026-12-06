@@ -50,6 +50,8 @@ public enum L {
         case mediaWhileRecording, mediaPause, mediaNothing
         case recordingWindowSection, recordingWindowLabel, windowBar, windowNone
         case applicationSection, launchAtLogin, openLog, openDataFolder, language
+        // speech models
+        case speechModel, modelParakeet, modelTinyEnRuUk, modelTinyBgSrHrBsSlMk
         // durations
         case durationUnderMinute, durationMinutes, durationHours, durationHoursMinutes
         // welcome checklist
@@ -148,6 +150,10 @@ public enum L {
         .openLog: "Open log",
         .openDataFolder: "Open data folder",
         .language: "Language",
+        .speechModel: "Speech model",
+        .modelParakeet: "Parakeet v3 — 25 languages (default)",
+        .modelTinyEnRuUk: "tinyasr — English, Russian, Ukrainian",
+        .modelTinyBgSrHrBsSlMk: "tinyasr — Bulgarian, Serbian, Croatian, Bosnian, Slovenian, Macedonian",
         .durationUnderMinute: "< 1 min",
         .durationMinutes: "%d min",
         .durationHours: "%d h",
@@ -273,6 +279,10 @@ public enum L {
         .openLog: "Открыть лог",
         .openDataFolder: "Открыть папку данных",
         .language: "Язык",
+        .speechModel: "Модель распознавания",
+        .modelParakeet: "Parakeet v3 — 25 языков (по умолчанию)",
+        .modelTinyEnRuUk: "tinyasr — английский, русский, украинский",
+        .modelTinyBgSrHrBsSlMk: "tinyasr — болгарский, сербский, хорватский, боснийский, словенский, македонский",
         .durationUnderMinute: "< 1 мин",
         .durationMinutes: "%d мин",
         .durationHours: "%d ч",
