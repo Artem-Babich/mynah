@@ -74,3 +74,26 @@ public enum ModelStorage {
             .appendingPathComponent("tinyasr", isDirectory: true)
     }
 }
+
+/// When a newly chosen model is loaded (R49): at once when idle, after the dictation when busy.
+public struct ModelSwitch: Sendable {
+    private var pending: SpeechModel?
+
+    public init() {}
+
+    /// The model to load now, or nil (nothing changes, or it waits for `finished`).
+    public mutating func request(_ model: SpeechModel, active: SpeechModel, busy: Bool) -> SpeechModel? {
+        if busy {
+            pending = model == active ? nil : model
+            return nil
+        }
+        pending = nil
+        return model == active ? nil : model
+    }
+
+    /// Call when a dictation is finished: the model chosen meanwhile, if any.
+    public mutating func finished(active: SpeechModel) -> SpeechModel? {
+        defer { pending = nil }
+        return pending == active ? nil : pending
+    }
+}
