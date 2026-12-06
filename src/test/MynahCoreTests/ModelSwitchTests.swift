@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // User story: when I choose another speech model, Mynah switches to it right away — unless I am in
 // the middle of a dictation: then the current recording is finished with the model it started with,
 // and the new choice takes effect right after. (R49)

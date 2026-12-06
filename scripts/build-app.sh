@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Build Mynah.app into ./build.
 #   scripts/build-app.sh            build + sign
 #   SIGN_ID="-" scripts/build-app.sh  ad-hoc signing (permissions reset on every rebuild)

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // User story: on first launch Mynah opens a "Welcome" checklist instead of firing two system
 // permission prompts at once (the second one used to hide behind other windows). I grant
 // permissions one at a time, in order: Microphone first, then Accessibility. Each row shows a

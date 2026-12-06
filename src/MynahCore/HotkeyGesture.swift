@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 import Foundation
 
 public enum HotkeyAction: Equatable, Sendable { case start, stop, cancel, send, none }

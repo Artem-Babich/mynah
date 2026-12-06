@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Build the vendored tinyasr (Rust, GPL-3.0-or-later) as one universal static library:
 #   .build/tinyasr/libtinyasr.a   (arm64 + x86_64), linked by the MynahEngine target.
 # Needs a Rust toolchain with both targets: rustup target add aarch64-apple-darwin x86_64-apple-darwin

@@ -76,7 +76,7 @@ Personal local dictation app for macOS (superwhisper-style), built from scratch.
 - R53. The Welcome checklist's step 3 «Speech model» (R42) has the same model picker as the menu and Settings (R47); each choice is labelled with its languages and download size. Parakeet starts downloading right away by default, as before. Choosing another model in step 3 starts downloading that model; the step's hint and progress then refer to it (from 0 %, never the previous model's ✅). The choice is the same `speechModel` setting, so the menu and Settings show it too. (2026-12-07)
 
 ## License (2026-12-06)
-- R52. Mynah is licensed under the **GNU GPL v3.0** (`LICENSE`), because it links the GPL tinyasr library. The README states the license and credits tinyasr and its models (GPL-3.0-or-later), their training data YODAS (ESPnet, CC BY 3.0), Silero VAD (MIT), FluidAudio (Apache-2.0), mediaremote-adapter (BSD-3) and the Parakeet v3 model (CC-BY-4.0).
+- R52. Mynah is licensed under the **GNU GPL v3.0 or later** (`GPL-3.0-or-later`, `LICENSE`; updated 2026-12-07, was v3.0), because it links the GPL tinyasr library; every own source file has an `SPDX-License-Identifier: GPL-3.0-or-later` header. The README states the license and credits tinyasr and its models (GPL-3.0-or-later), their training data YODAS (ESPnet, CC BY 3.0), Silero VAD (MIT), FluidAudio (Apache-2.0), mediaremote-adapter (BSD-3) and the Parakeet v3 model (CC-BY-4.0).
 
 ## History & logs
 - R17. Every dictation is stored newest-first in `~/Library/Application Support/Mynah/history.json`, capped at 500 entries; survives restarts; a corrupted file never blocks startup.

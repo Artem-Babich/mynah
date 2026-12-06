@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Build, sign with Developer ID, notarize and package Mynah as a DMG.
 #
 #   scripts/release.sh 0.1.0             build + notarize + DMG into dist/ (nothing is published)

@@ -64,8 +64,10 @@ scripts/release.sh 0.2.0 --publish  # from an up-to-date main: tag, GitHub Relea
 ```
 
 ## License
-Copyright (c) 2026 Artem Babich. Mynah is free software under the **GNU General Public License v3.0** — see `LICENSE`.
-It links tinyasr (GPL), so the app as a whole is GPL: if you distribute it or a modified version, publish its source under the same license.
+Copyright (c) 2026 Artem Babich. Mynah is free software: you can redistribute it and/or modify it under the terms of the
+**GNU General Public License, version 3 or (at your option) any later version** (`GPL-3.0-or-later`) — see `LICENSE`.
+It links tinyasr (GPL-3.0-or-later), so the app as a whole is GPL: if you distribute it or a modified version, publish its source under the same license.
+Every Mynah source file (outside `vendor/`) carries `SPDX-License-Identifier: GPL-3.0-or-later`.
 
 Third-party:
 - [tinyasr](https://github.com/dkaraush/tinyasr) by Dmytro Karaush — library (vendored in `vendor/tinyasr`) and the `en-ru-uk` / `bg-sr-hr-bs-sl-mk` models, GPL-3.0-or-later. The models were trained primarily on [YODAS v3](https://huggingface.co/datasets/espnet/yodas3) (ESPnet, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)), a corpus of Creative Commons-licensed YouTube audio; see the dataset card for per-source attribution.

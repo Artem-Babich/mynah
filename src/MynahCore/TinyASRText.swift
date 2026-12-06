@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 import Foundation
 
 /// tinyasr returns UTF-8 JSON; these turn it into display / paste text (R21, R50).

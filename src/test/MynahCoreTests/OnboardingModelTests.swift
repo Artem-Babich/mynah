@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // User story: in the Welcome checklist, step 3 «Speech model» lets me pick the model right away —
 // the same list as in the menu and Settings, each with its languages and download size. Parakeet
 // starts downloading by default. If I pick another model, step 3 starts over for it: its hint and

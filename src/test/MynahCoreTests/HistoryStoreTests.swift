@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // User story: every successful dictation is kept in a local history so I can
 // re-copy something I said earlier from the menu-bar menu. History survives app restarts,
 // is newest-first, is capped so it doesn't grow forever, and a damaged history file

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // User story: one global hotkey (⌥W by default) controls dictation in two styles.
 // - Push-to-talk: I hold the hotkey while speaking; releasing it stops recording.
 // - Toggle: I tap the hotkey once to start, speak hands-free, tap again to stop.

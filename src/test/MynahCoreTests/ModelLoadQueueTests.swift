@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // User story: if I choose another speech model while the previous one is still downloading,
 // that download stops right away instead of using my network and disk in the background, and
 // only the model I chose last is loaded. (R49)

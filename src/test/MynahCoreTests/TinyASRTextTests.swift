@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // User story: with a tinyasr model, the live bar shows what I am saying while I speak — words the
 // model is sure about, followed by the words it may still correct. When I stop, the pasted text is
 // the model's full second pass over the whole recording, word by word in order. (R21, R50)

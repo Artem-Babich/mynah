@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // User story: Mynah has a settings window. Whatever I change there is saved and survives
 // restarts. Fresh installs behave exactly like before settings existed (⌥W toggle, Esc cancel,
 // system sounds, pause music, live bar). A damaged or older settings file never breaks startup:

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // User story: when I choose a tinyasr model, Mynah downloads its files once and keeps them in
 // Application Support. A file that arrives damaged or tampered with is never used or kept, so a
 // bad download can be retried instead of breaking recognition. Files already on disk are not

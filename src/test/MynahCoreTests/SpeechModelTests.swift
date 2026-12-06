@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // User story: I pick the speech model from a list — Parakeet v3 (default) or a small tinyasr
 // model for my languages. A tinyasr model is not inside the app: it is downloaded the first time
 // I choose it, from the exact tinyasr version the app was built with, and checked before use.

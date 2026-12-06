@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // User story: I start dictation with ⌥W (Option+W) — the same muscle memory I have
 // from superwhisper — and Esc cancels a recording in progress.
 

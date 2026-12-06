@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 import Foundation
 
 /// Hotkey labels in macOS style: ⌃⌥⇧⌘ + key name. Key codes are Carbon virtual key codes
