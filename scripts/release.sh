@@ -51,6 +51,7 @@ notarize() {
 }
 
 echo "▶ tests"
+scripts/build-tinyasr.sh >/dev/null  # swift test links the tinyasr library
 swift test ${SWIFTPM_FLAGS:---disable-sandbox} 2>&1 | grep -E "Test run|error:" | tail -3
 
 echo "▶ build $VERSION, signed with: $SIGN_ID"
