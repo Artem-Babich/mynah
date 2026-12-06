@@ -232,7 +232,7 @@ private struct WelcomeView: View {
 
     private func modelHint(_ state: StepState) -> String {
         if case .failed(let message) = state { return L.f(.stepModelFailed, lang, message) }
-        return L.t(.stepModelHint, lang)
+        return L.f(.stepModelHint, lang, settings.settings.speechModel.downloadMB)
     }
 }
 

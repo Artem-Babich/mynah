@@ -338,6 +338,14 @@ private struct GeneralPage: View {
                 .pickerStyle(.segmented)
             }
 
+            Section {
+                Picker(L.t(.speechModel, lang), selection: $model.settings.speechModel) {
+                    ForEach(SpeechModel.allCases, id: \.self) { speechModel in
+                        Text(speechModel.title(lang)).tag(speechModel)
+                    }
+                }
+            }
+
             Section(L.t(.recordingWindowSection, lang)) {
                 Picker(L.t(.recordingWindowLabel, lang), selection: $model.settings.recordingWindow) {
                     Text(L.t(.windowBar, lang)).tag(RecordingWindowStyle.bar)

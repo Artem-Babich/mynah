@@ -9,6 +9,9 @@ public protocol LivePreview: AnyObject, Sendable {
     func stop() async
 }
 
+/// Starts a live preview synchronously (recording must not wait for an actor hop).
+public typealias LiveStarter = @Sendable (_ onText: @escaping @Sendable (String) -> Void) -> LivePreview
+
 /// A speech model the app and CLI can load, transcribe with and stream from (R1, R47).
 public protocol SpeechEngine: Actor {
     var isReady: Bool { get }
@@ -18,7 +21,7 @@ public protocol SpeechEngine: Actor {
     func transcribe(samples: [Float]) async throws -> String
     func transcribe(file url: URL) async throws -> String
     /// nil until `load()` succeeded.
-    func startLive(onText: @escaping @Sendable (String) -> Void) -> LivePreview?
+    func liveStarter() -> LiveStarter?
 }
 
 public enum SpeechEngines {
@@ -49,8 +52,8 @@ public enum EngineError: Error, LocalizedError {
 extension LiveSession: LivePreview {}
 
 extension ParakeetEngine: SpeechEngine {
-    public func startLive(onText: @escaping @Sendable (String) -> Void) -> LivePreview? {
-        liveSessions?.start(onText: onText)
+    public func liveStarter() -> LiveStarter? {
+        liveSessions.map { factory in { @Sendable onText in factory.start(onText: onText) } }
     }
 }
 

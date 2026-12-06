@@ -52,7 +52,7 @@ do {
         let onText: @Sendable (String) -> Void = { text in
             print(String(format: "[%5.2fs] %@", Date().timeIntervalSince(t0), text))
         }
-        var session = await engine.startLive(onText: onText)
+        var session = await engine.liveStarter()?(onText)
         // WB_LIVE="chunk,left,right" overrides Parakeet's window layout for experiments.
         if let parakeet = engine as? ParakeetEngine, var factory = await parakeet.liveSessions,
            let spec = ProcessInfo.processInfo.environment["WB_LIVE"]?.split(separator: ",").compactMap({ Double($0) }),

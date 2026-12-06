@@ -71,8 +71,8 @@ public actor TinyASREngine: SpeechEngine {
         try await transcribe(samples: AudioFileReader.samples(url))
     }
 
-    public func startLive(onText: @escaping @Sendable (String) -> Void) -> LivePreview? {
-        models.map { TinyLiveSession(models: $0, onText: onText) }
+    public func liveStarter() -> LiveStarter? {
+        models.map { models in { @Sendable onText in TinyLiveSession(models: models, onText: onText) } }
     }
 
     /// The library's advice for Apple: as many threads as performance cores.
