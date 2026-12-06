@@ -83,9 +83,8 @@ public enum ModelStorage {
 /// When a newly chosen model is loaded (R49): at once when idle, after the dictation when busy.
 public struct ModelSwitch: Sendable {
     /// What happens to a download still running when another model is chosen — the one place this is decided.
-    /// false: it keeps going in the background (its files stay on disk, the result is ignored).
-    /// true: it is cancelled. Owner's decision pending (2026-12-07); false keeps the behaviour so far.
-    public static let cancelsDownloadInProgress = false
+    /// true (owner's decision 2026-12-07, R49): it is cancelled. false would let it finish in the background.
+    public static let cancelsDownloadInProgress = true
 
     private var pending: SpeechModel?
 
@@ -105,5 +104,22 @@ public struct ModelSwitch: Sendable {
     public mutating func finished(active: SpeechModel) -> SpeechModel? {
         defer { pending = nil }
         return pending == active ? nil : pending
+    }
+}
+
+/// Runs model loads; whether a load still running is cancelled when the next one starts
+/// is `ModelSwitch.cancelsDownloadInProgress`.
+@MainActor
+public final class ModelLoadQueue {
+    private var current: Task<Void, Never>?
+
+    public init() {}
+
+    @discardableResult
+    public func start(_ load: @escaping @Sendable () async -> Void) -> Task<Void, Never> {
+        if ModelSwitch.cancelsDownloadInProgress { current?.cancel() }
+        let task = Task { await load() }
+        current = task
+        return task
     }
 }
