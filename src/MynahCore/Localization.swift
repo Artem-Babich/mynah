@@ -52,7 +52,7 @@ public enum L {
         case applicationSection, launchAtLogin, openLog, openDataFolder, language
         // speech models
         case speechModel, modelParakeet, modelTinyEnRuUk, modelTinyBgSrHrBsSlMk
-        case errDownloadChecksum, errDownloadArchive
+        case errDownloadChecksum, errDownloadArchive, modelChoice
         // durations
         case durationUnderMinute, durationMinutes, durationHours, durationHoursMinutes
         // welcome checklist
@@ -157,6 +157,7 @@ public enum L {
         .modelTinyBgSrHrBsSlMk: "tinyasr — Bulgarian, Serbian, Croatian, Bosnian, Slovenian, Macedonian",
         .errDownloadChecksum: "the downloaded file is damaged (checksum mismatch) — try again",
         .errDownloadArchive: "the downloaded file can't be unpacked — try again",
+        .modelChoice: "%@ · ~%d MB",
         .durationUnderMinute: "< 1 min",
         .durationMinutes: "%d min",
         .durationHours: "%d h",
@@ -288,6 +289,7 @@ public enum L {
         .modelTinyBgSrHrBsSlMk: "tinyasr — болгарский, сербский, хорватский, боснийский, словенский, македонский",
         .errDownloadChecksum: "скачанный файл повреждён (не совпала контрольная сумма) — попробуйте ещё раз",
         .errDownloadArchive: "скачанный файл не распаковывается — попробуйте ещё раз",
+        .modelChoice: "%@ · ~%d МБ",
         .durationUnderMinute: "< 1 мин",
         .durationMinutes: "%d мин",
         .durationHours: "%d ч",

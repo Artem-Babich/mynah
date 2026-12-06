@@ -31,6 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var modelSwitch = ModelSwitch()
     /// Bumped on every load, so progress/results of a load that was superseded are ignored.
     private var loadGeneration = 0
+    private var loadTask: Task<Void, Never>?
     private let policy = RecordingPolicy(minimumDuration: 0.3)
     private let settingsModel = SettingsModel()
     private let historyModel = HistoryModel()
@@ -124,7 +125,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         activeModel = settings.speechModel
         engine = SpeechEngines.make(activeModel, support: AppPaths.support)
-        Task { await loadModel() }
+        startLoading()
+    }
+
+    private func startLoading() {
+        loadTask = Task { await loadModel() }
     }
 
     /// The Welcome checklist mirrors the model download.
@@ -170,7 +175,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         engine = SpeechEngines.make(model, support: AppPaths.support)
         liveStarter = nil
         status = .loading(0)
-        Task { await loadModel() }
+        if ModelSwitch.cancelsDownloadInProgress { loadTask?.cancel() }
+        startLoading()
     }
 
     /// A model chosen during a dictation is loaded once it is finished.
@@ -485,8 +491,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if await engine.isReady {
                 await MainActor.run { status = .ready }
             } else {
-                await MainActor.run { status = .loading(0) }
-                await loadModel()
+                await MainActor.run {
+                    status = .loading(0)
+                    startLoading()
+                }
             }
         }
     }

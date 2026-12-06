@@ -16,8 +16,9 @@ final class WelcomeModel: ObservableObject {
     /// Accessibility flips to granted: macOS hands focus back to the previous app after system dialogs.
     var onNeedsFocus: (() -> Void)?
 
-    var checklist: OnboardingChecklist {
-        OnboardingChecklist(microphone: microphone, accessibility: accessibility, model: model)
+    /// `speechModel`: the setting (also changed from the menu and Settings).
+    func checklist(_ speechModel: SpeechModel) -> OnboardingChecklist {
+        OnboardingChecklist(microphone: microphone, accessibility: accessibility, model: model, speechModel: speechModel)
     }
 
     func refresh() {
@@ -146,7 +147,7 @@ private struct WelcomeView: View {
     private var toggle: String { settings.settings.toggleHotkey?.label ?? "—" }
 
     var body: some View {
-        let list = model.checklist
+        let list = model.checklist(settings.settings.speechModel)
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 HStack(spacing: 16) {
@@ -182,8 +183,15 @@ private struct WelcomeView: View {
                         }
                     }
                     Divider()
-                    StepRow(number: 3, title: L.t(.stepModelTitle, lang), hint: modelHint(list.modelStep),
+                    StepRow(number: 3, title: L.t(.stepModelTitle, lang), hint: list.modelHint(lang),
                             state: list.modelStep, lang: lang) { EmptyView() }
+                    Picker(L.t(.speechModel, lang), selection: modelChoice(list)) {
+                        ForEach(OnboardingChecklist.modelChoices, id: \.self) { choice in
+                            Text(choice.choiceLabel(lang)).tag(choice)
+                        }
+                    }
+                    .padding(.leading, 38)
+                    .padding(.bottom, 14)
                 }
                 .padding(.horizontal, 16)
                 .background(RoundedRectangle(cornerRadius: 12).fill(.quaternary.opacity(0.5)))
@@ -230,9 +238,16 @@ private struct WelcomeView: View {
         .frame(width: 600, height: 720)
     }
 
-    private func modelHint(_ state: StepState) -> String {
-        if case .failed(let message) = state { return L.f(.stepModelFailed, lang, message) }
-        return L.f(.stepModelHint, lang, settings.settings.speechModel.downloadMB)
+    /// Writes the same `speechModel` setting as the menu and Settings; the app then loads that model (R53).
+    private func modelChoice(_ list: OnboardingChecklist) -> Binding<SpeechModel> {
+        Binding(
+            get: { list.speechModel },
+            set: { choice in
+                var next = list
+                next.choose(choice)
+                model.model = next.model
+                settings.settings.speechModel = choice
+            })
     }
 }
 

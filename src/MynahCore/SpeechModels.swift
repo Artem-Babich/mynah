@@ -21,6 +21,11 @@ public enum SpeechModel: String, Codable, CaseIterable, Sendable {
         }
     }
 
+    /// Picker label with languages and download size (Welcome step 3, R53).
+    public func choiceLabel(_ language: AppLanguage) -> String {
+        L.f(.modelChoice, language, title(language), downloadMB)
+    }
+
     /// Files Mynah downloads itself (R48). Parakeet is fetched and cached by FluidAudio.
     public var files: [ModelFile] {
         switch self {
@@ -77,6 +82,11 @@ public enum ModelStorage {
 
 /// When a newly chosen model is loaded (R49): at once when idle, after the dictation when busy.
 public struct ModelSwitch: Sendable {
+    /// What happens to a download still running when another model is chosen — the one place this is decided.
+    /// false: it keeps going in the background (its files stay on disk, the result is ignored).
+    /// true: it is cancelled. Owner's decision pending (2026-12-07); false keeps the behaviour so far.
+    public static let cancelsDownloadInProgress = false
+
     private var pending: SpeechModel?
 
     public init() {}

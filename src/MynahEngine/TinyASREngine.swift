@@ -141,9 +141,15 @@ final class FileDownloader: NSObject, URLSessionDownloadDelegate, @unchecked Sen
         let downloader = FileDownloader(onProgress: progress)
         let session = URLSession(configuration: .ephemeral, delegate: downloader, delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
-        return try await withCheckedThrowingContinuation { continuation in
-            downloader.continuation = continuation
-            session.downloadTask(with: url).resume()
+        let task = session.downloadTask(with: url)
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                downloader.lock.withLock { downloader.continuation = continuation }
+                task.resume()
+                if Task.isCancelled { task.cancel() }  // cancelled before the handler could see the task run
+            }
+        } onCancel: {
+            task.cancel()  // didCompleteWithError then fails the continuation
         }
     }
 

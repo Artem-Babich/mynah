@@ -21,6 +21,7 @@ brew install --cask mynah
 1. Allow **Microphone** when asked.
 2. Allow **Accessibility** (System Settings → Privacy & Security → Accessibility → Mynah) — needed to paste the text.
 3. The speech model (~470 MB) downloads once; the menu-bar icon shows progress. After that everything runs offline.
+   You can pick another model right in that step of the Welcome window, in the menu bar or in Settings.
    A tinyasr model is downloaded the first time you choose it (to `~/Library/Application Support/Mynah/Models/tinyasr`).
 
 ## Build from source
