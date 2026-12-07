@@ -51,10 +51,11 @@ notarize() {
   local out
   # Usually minutes; a new team's first submissions can take an hour or more.
   out=$(xcrun notarytool submit "$1" --keychain-profile "$NOTARY_PROFILE" --wait --timeout "${NOTARY_TIMEOUT:-2h}" 2>&1) || true
-  echo "$out" | grep -E "id:|status:" | tail -3
+  echo "$out" | grep -E "id:|status:" | tail -3 || true  # no match (e.g. missing profile) must reach the error below
   if ! echo "$out" | grep -q "status: Accepted"; then
     local id; id=$(echo "$out" | awk '/^ *id:/{print $2; exit}')
     [[ -n "$id" ]] && xcrun notarytool log "$id" --keychain-profile "$NOTARY_PROFILE" >&2 || true
+    [[ -z "$id" ]] && echo "$out" | tail -3 >&2  # never submitted: show notarytool's own error
     echo "notarization failed for $1" >&2
     exit 1
   fi
