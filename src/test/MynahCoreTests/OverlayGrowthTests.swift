@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // User story: when I dictate a long text, the bar grows downwards with the text so I can read
 // everything I've said. Its top edge stays put. It is 720 px wide, never taller than half of the
 // screen; once it hits that limit the text scrolls so the newest words stay visible.

@@ -1,61 +1,87 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 import AVFoundation
 import Foundation
 import MynahCore
 import MynahEngine
 
-// mynah-cli download            — fetch + compile Parakeet v3 into the cache
-// mynah-cli transcribe <file>   — transcribe an audio file and print the text
+// mynah-cli [--model <id>] download            — fetch the model (Parakeet v3 by default) into its cache
+// mynah-cli [--model <id>] transcribe <file>   — transcribe an audio file and print the text
+// mynah-cli [--model <id>] live <file>         — stream a file at real-time speed, print live updates
+// <id>: parakeet-tdt-0.6b-v3 | tinyasr-en-ru-uk | tinyasr-bg-sr-hr-bs-sl-mk (tinyasr files: same folder as the app)
 
-let args = CommandLine.arguments
-guard args.count >= 2 else {
-    print("usage: mynah-cli download | transcribe <audio-file>")
+let usage = "usage: mynah-cli [--model <\(SpeechModel.allCases.map(\.rawValue).joined(separator: "|"))>] "
+    + "download | transcribe <audio-file> | live <audio-file>"
+var args = Array(CommandLine.arguments.dropFirst())
+var model = SpeechModel.default
+if let i = args.firstIndex(of: "--model") {
+    guard i + 1 < args.count, let chosen = SpeechModel(rawValue: args[i + 1]) else {
+        print(usage)
+        exit(2)
+    }
+    model = chosen
+    args.removeSubrange(i...(i + 1))
+}
+guard let command = args.first else {
+    print(usage)
     exit(2)
 }
 
-let engine = ParakeetEngine()
+let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    .appendingPathComponent("Mynah", isDirectory: true)
+let engine = SpeechEngines.make(model, support: support)
 do {
     let t0 = Date()
     try await engine.load { p in
         FileHandle.standardError.write(Data(String(format: "\rdownload %.0f%%", p * 100).utf8))
     }
-    FileHandle.standardError.write(Data(String(format: "\nmodel ready in %.1fs at %@\n",
-        Date().timeIntervalSince(t0), ParakeetEngine.modelDirectory.path).utf8))
+    let location = model.engine == .parakeet
+        ? ParakeetEngine.modelDirectory.path : ModelStorage.directory(for: model, support: support).path
+    FileHandle.standardError.write(Data(String(format: "\n%@ ready in %.1fs at %@\n",
+        model.rawValue, Date().timeIntervalSince(t0), location).utf8))
 
-    switch args[1] {
+    switch command {
     case "download":
         break
-    case "transcribe" where args.count >= 3:
+    case "transcribe" where args.count >= 2:
         let t1 = Date()
-        let raw = try await engine.transcribe(file: URL(fileURLWithPath: args[2]))
+        let raw = try await engine.transcribe(file: URL(fileURLWithPath: args[1]))
         print(TranscriptCleaner.clean(raw) ?? "")
         FileHandle.standardError.write(Data(String(format: "transcribed in %.2fs\n", Date().timeIntervalSince(t1)).utf8))
-    case "live" where args.count >= 3:
-        // Feed the file in 100 ms chunks at real-time speed and print live updates.
-        guard var factory = await engine.liveSessions else { exit(1) }
-        // WB_LIVE="chunk,left,right" overrides the window layout for experiments.
-        if let spec = ProcessInfo.processInfo.environment["WB_LIVE"]?.split(separator: ",").compactMap({ Double($0) }),
-           spec.count == 3 {
-            (factory.chunk, factory.left, factory.right) = (spec[0], spec[1], spec[2])
-        }
+    case "live" where args.count >= 2:
+        // Feed the file as 16 kHz mono in 100 ms chunks at real-time speed and print live updates.
         let t0 = Date()
-        let session = factory.start { text in
+        let onText: @Sendable (String) -> Void = { text in
             print(String(format: "[%5.2fs] %@", Date().timeIntervalSince(t0), text))
         }
-        let file = try AVAudioFile(forReading: URL(fileURLWithPath: args[2]))
-        let chunk = AVAudioFrameCount(file.processingFormat.sampleRate / 10)
-        while file.framePosition < file.length {
-            guard let buf = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: chunk) else { break }
-            try file.read(into: buf, frameCount: chunk)
+        var session = await engine.liveStarter()?(onText)
+        // WB_LIVE="chunk,left,right" overrides Parakeet's window layout for experiments.
+        if let parakeet = engine as? ParakeetEngine, var factory = await parakeet.liveSessions,
+           let spec = ProcessInfo.processInfo.environment["WB_LIVE"]?.split(separator: ",").compactMap({ Double($0) }),
+           spec.count == 3 {
+            (factory.chunk, factory.left, factory.right) = (spec[0], spec[1], spec[2])
+            await session?.stop()
+            session = factory.start(onText: onText)
+        }
+        guard let session else { exit(1) }
+        let samples = try AudioFileReader.samples(URL(fileURLWithPath: args[1]))
+        let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: SpeechEngines.sampleRate,
+                                   channels: 1, interleaved: false)!
+        let chunk = Int(SpeechEngines.sampleRate / 10)
+        for start in stride(from: 0, to: samples.count, by: chunk) {
+            let part = samples[start..<min(start + chunk, samples.count)]
+            guard let buf = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(part.count)) else { break }
+            buf.frameLength = AVAudioFrameCount(part.count)
+            part.withUnsafeBufferPointer { buf.floatChannelData![0].update(from: $0.baseAddress!, count: part.count) }
             session.feed(buf)
             try await Task.sleep(nanoseconds: 100_000_000)
         }
         try await Task.sleep(nanoseconds: 1_500_000_000)
         await session.stop()
     default:
-        print("usage: mynah-cli download | transcribe <audio-file>")
+        print(usage)
         exit(2)
     }
 } catch {
-    FileHandle.standardError.write(Data("error: \(error)\n".utf8))
+    FileHandle.standardError.write(Data("error: \(error.localizedDescription)\n".utf8))
     exit(1)
 }

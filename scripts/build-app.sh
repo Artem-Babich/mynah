@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Build Mynah.app into ./build.
 #   scripts/build-app.sh            build + sign
 #   SIGN_ID="-" scripts/build-app.sh  ad-hoc signing (permissions reset on every rebuild)
@@ -14,6 +15,7 @@ SIGN_ID="${SIGN_ID:--}"
 # Universal binary: Apple Silicon + Intel (FluidAudio runs on CPU/GPU where there is no Neural Engine).
 # One build per arch + lipo: `--arch arm64 --arch x86_64` switches SwiftPM to the Xcode build system,
 # which sandboxes the compiler and fails inside an already sandboxed shell.
+scripts/build-tinyasr.sh  # speech engine library (Rust) linked into the app
 for arch in arm64 x86_64; do
   swift build -c release --product Mynah --arch "$arch" ${SWIFTPM_FLAGS:---disable-sandbox}
 done

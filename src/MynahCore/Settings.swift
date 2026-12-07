@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 import Foundation
 
 public enum SoundEvent: Sendable { case start, stop, cancel }
@@ -59,6 +60,8 @@ public struct AppSettings: Equatable, Sendable {
     public var language: AppLanguage = .en
     /// The Welcome checklist was finished or closed at least once.
     public var onboardingCompleted: Bool = false
+    /// Speech model used for live preview and the pasted text (R47).
+    public var speechModel: SpeechModel = .default
 
     public init() {}
 }
@@ -66,7 +69,8 @@ public struct AppSettings: Equatable, Sendable {
 extension AppSettings: Codable {
     private enum Keys: String, CodingKey {
         case toggleHotkey, pushToTalkHotkey, cancelHotkey, sendHotkey, soundTheme, soundVolume,
-            inputDeviceUID, mediaWhileRecording, recordingWindow, replacements, language, onboardingCompleted
+            inputDeviceUID, mediaWhileRecording, recordingWindow, replacements, language, onboardingCompleted,
+            speechModel
     }
 
     // Every key is optional: files from older versions keep their values, new ones get defaults.
@@ -91,6 +95,7 @@ extension AppSettings: Codable {
         replacements = (try? c.decodeIfPresent([Replacement].self, forKey: .replacements)) ?? d.replacements
         language = (try? c.decodeIfPresent(AppLanguage.self, forKey: .language)) ?? d.language
         onboardingCompleted = (try? c.decodeIfPresent(Bool.self, forKey: .onboardingCompleted)) ?? d.onboardingCompleted
+        speechModel = (try? c.decodeIfPresent(SpeechModel.self, forKey: .speechModel)) ?? d.speechModel
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -107,6 +112,7 @@ extension AppSettings: Codable {
         try c.encode(replacements, forKey: .replacements)
         try c.encode(language, forKey: .language)
         try c.encode(onboardingCompleted, forKey: .onboardingCompleted)
+        try c.encode(speechModel, forKey: .speechModel)
     }
 }
 

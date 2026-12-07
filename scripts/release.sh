@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Build, sign with Developer ID, notarize and package Mynah as a DMG.
 #
 #   scripts/release.sh 0.1.0             build + notarize + DMG into dist/ (nothing is published)
@@ -51,6 +52,7 @@ notarize() {
 }
 
 echo "▶ tests"
+scripts/build-tinyasr.sh >/dev/null  # swift test links the tinyasr library
 swift test ${SWIFTPM_FLAGS:---disable-sandbox} 2>&1 | grep -E "Test run|error:" | tail -3
 
 echo "▶ build $VERSION, signed with: $SIGN_ID"

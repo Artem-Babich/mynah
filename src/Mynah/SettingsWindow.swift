@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 import AppKit
 import Combine
 import SwiftUI
@@ -336,6 +337,14 @@ private struct GeneralPage: View {
                     }
                 }
                 .pickerStyle(.segmented)
+            }
+
+            Section {
+                Picker(L.t(.speechModel, lang), selection: $model.settings.speechModel) {
+                    ForEach(SpeechModel.allCases, id: \.self) { speechModel in
+                        Text(speechModel.title(lang)).tag(speechModel)
+                    }
+                }
             }
 
             Section(L.t(.recordingWindowSection, lang)) {

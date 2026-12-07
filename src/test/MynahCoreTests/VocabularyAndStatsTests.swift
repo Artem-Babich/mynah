@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // User story (Vocabulary): I add replacements like «super whisper → Superwhisper». After every
 // dictation the pasted text has them applied — regardless of letter case, only on whole words,
 // in any language.

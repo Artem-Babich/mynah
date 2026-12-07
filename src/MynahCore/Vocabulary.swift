@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 import Foundation
 
 /// Applies user replacements to the final transcript: case-insensitive, whole words only.

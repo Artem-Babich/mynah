@@ -1,7 +1,9 @@
 # Mynah
 
 Local push-to-talk dictation for macOS. ⌥W → speak → text appears in the active app.
-Parakeet TDT v3 (multilingual) on the Neural Engine via [FluidAudio](https://github.com/FluidInference/FluidAudio).
+Speech models, picked from the menu bar or Settings → General:
+- **Parakeet TDT v3** (default, 25 languages) on the Neural Engine via [FluidAudio](https://github.com/FluidInference/FluidAudio);
+- **tinyasr** `en-ru-uk` (English, Russian, Ukrainian) and `bg-sr-hr-bs-sl-mk` (Bulgarian, Serbian, Croatian, Bosnian, Slovenian, Macedonian) via [tinyasr](https://github.com/dkaraush/tinyasr) — small (~35 MB) models with their own live preview.
 
 ## Install
 Requires **macOS 14 Sonoma** or later. Universal app: Apple Silicon and Intel (on Intel speech recognition runs without the Neural Engine and is slower).
@@ -19,17 +21,22 @@ brew install --cask mynah
 1. Allow **Microphone** when asked.
 2. Allow **Accessibility** (System Settings → Privacy & Security → Accessibility → Mynah) — needed to paste the text.
 3. The speech model (~470 MB) downloads once; the menu-bar icon shows progress. After that everything runs offline.
+   You can pick another model right in that step of the Welcome window, in the menu bar or in Settings.
+   A tinyasr model is downloaded the first time you choose it (to `~/Library/Application Support/Mynah/Models/tinyasr`).
 
 ## Build from source
 ```bash
 scripts/build-app.sh          # → build/Mynah.app (signed with your Apple Development identity)
 open build/Mynah.app
 ```
-Build needs Xcode + `cmake` (`brew install cmake`) for the vendored media helper.
-Model is cached in `~/Library/Application Support/FluidAudio/Models/parakeet-tdt-0.6b-v3`.
+Build needs Xcode, `cmake` (`brew install cmake`) for the vendored media helper, and a Rust toolchain for the vendored
+tinyasr ([rustup](https://rustup.rs), then `rustup target add aarch64-apple-darwin x86_64-apple-darwin`).
+Parakeet is cached in `~/Library/Application Support/FluidAudio/Models/parakeet-tdt-0.6b-v3`,
+tinyasr models in `~/Library/Application Support/Mynah/Models/tinyasr`.
 
 ## Use
-Menu bar → **Settings…** (⌘,): interface language (English / Русский), shortcuts, sounds, microphone, media pause, live bar on/off, launch at login, vocabulary replacements, stats.
+Menu bar → **Speech model**: Parakeet v3 / tinyasr models (the choice is remembered).
+Menu bar → **Settings…** (⌘,): speech model, interface language (English / Русский), shortcuts, sounds, microphone, media pause, live bar on/off, launch at login, vocabulary replacements, stats.
 
 | Action | Result |
 |---|---|
@@ -39,9 +46,11 @@ Menu bar → **Settings…** (⌘,): interface language (English / Русски�
 
 ## Dev
 ```bash
+scripts/build-tinyasr.sh                                       # once: .build/tinyasr/libtinyasr.a (needed to link)
 swift test --disable-sandbox                                   # specs in src/test
 swift build --disable-sandbox -c release --product mynah-cli
 .build/release/mynah-cli transcribe some.wav              # smoke test without UI
+.build/release/mynah-cli --model tinyasr-en-ru-uk transcribe some.wav   # same with a tinyasr model
 ```
 Requirements: `docs/requirements.md`. Log: `~/Library/Logs/Mynah/Mynah.log`.
 
@@ -55,4 +64,14 @@ scripts/release.sh 0.2.0 --publish  # from an up-to-date main: tag, GitHub Relea
 ```
 
 ## License
-MIT — see `LICENSE`. Third-party: mediaremote-adapter (BSD-3, vendored), FluidAudio (Apache-2.0), Parakeet v3 model (CC-BY-4.0).
+Copyright (c) 2026 Artem Babich. Mynah is free software: you can redistribute it and/or modify it under the terms of the
+**GNU General Public License, version 3 or (at your option) any later version** (`GPL-3.0-or-later`) — see `LICENSE`.
+It links tinyasr (GPL-3.0-or-later), so the app as a whole is GPL: if you distribute it or a modified version, publish its source under the same license.
+Every Mynah source file (outside `vendor/`) carries `SPDX-License-Identifier: GPL-3.0-or-later`.
+
+Third-party:
+- [tinyasr](https://github.com/dkaraush/tinyasr) by Dmytro Karaush — library (vendored in `vendor/tinyasr`) and the `en-ru-uk` / `bg-sr-hr-bs-sl-mk` models, GPL-3.0-or-later. The models were trained primarily on [YODAS v3](https://huggingface.co/datasets/espnet/yodas3) (ESPnet, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)), a corpus of Creative Commons-licensed YouTube audio; see the dataset card for per-source attribution.
+- [Silero VAD](https://github.com/snakers4/silero-vad) — voice activity detection model used by tinyasr, MIT.
+- [FluidAudio](https://github.com/FluidInference/FluidAudio) — Apache-2.0 (incl. its prebuilt [text-processing-rs](https://github.com/FluidInference/text-processing-rs), Apache-2.0).
+- [Parakeet TDT 0.6b v3](https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml) model — CC-BY-4.0 (NVIDIA; CoreML conversion by FluidInference).
+- [mediaremote-adapter](https://github.com/ejbills/mediaremote-adapter) — BSD-3-Clause, vendored in `vendor/mediaremote-adapter`.

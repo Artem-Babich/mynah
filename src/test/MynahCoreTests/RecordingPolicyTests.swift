@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // User story: if I hit the hotkey by accident and release it straight away,
 // the app should not run recognition or paste garbage — very short recordings are discarded.
 

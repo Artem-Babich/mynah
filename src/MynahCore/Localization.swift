@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 import Foundation
 
 public enum AppLanguage: String, Codable, CaseIterable, Sendable {
@@ -50,6 +51,9 @@ public enum L {
         case mediaWhileRecording, mediaPause, mediaNothing
         case recordingWindowSection, recordingWindowLabel, windowBar, windowNone
         case applicationSection, launchAtLogin, openLog, openDataFolder, language
+        // speech models
+        case speechModel, modelParakeet, modelTinyEnRuUk, modelTinyBgSrHrBsSlMk
+        case errDownloadChecksum, errDownloadArchive, modelChoice
         // durations
         case durationUnderMinute, durationMinutes, durationHours, durationHoursMinutes
         // welcome checklist
@@ -148,6 +152,13 @@ public enum L {
         .openLog: "Open log",
         .openDataFolder: "Open data folder",
         .language: "Language",
+        .speechModel: "Speech model",
+        .modelParakeet: "Parakeet v3 — 25 languages (default)",
+        .modelTinyEnRuUk: "tinyasr — English, Russian, Ukrainian",
+        .modelTinyBgSrHrBsSlMk: "tinyasr — Bulgarian, Serbian, Croatian, Bosnian, Slovenian, Macedonian",
+        .errDownloadChecksum: "the downloaded file is damaged (checksum mismatch) — try again",
+        .errDownloadArchive: "the downloaded file can't be unpacked — try again",
+        .modelChoice: "%@ · ~%d MB",
         .durationUnderMinute: "< 1 min",
         .durationMinutes: "%d min",
         .durationHours: "%d h",
@@ -166,7 +177,7 @@ public enum L {
         .stepAxWaiting: "Waiting for Mynah to be turned on in System Settings…",
         .stepLockedHint: "Available after the previous step.",
         .stepModelTitle: "Speech model",
-        .stepModelHint: "Downloads once (~470 MB), then everything works offline.",
+        .stepModelHint: "Downloads once (~%d MB), then everything works offline.",
         .stepModelFailed: "Download failed: %@",
         .stepDone: "Done",
         .howToTitle: "How to use",
@@ -273,6 +284,13 @@ public enum L {
         .openLog: "Открыть лог",
         .openDataFolder: "Открыть папку данных",
         .language: "Язык",
+        .speechModel: "Модель распознавания",
+        .modelParakeet: "Parakeet v3 — 25 языков (по умолчанию)",
+        .modelTinyEnRuUk: "tinyasr — английский, русский, украинский",
+        .modelTinyBgSrHrBsSlMk: "tinyasr — болгарский, сербский, хорватский, боснийский, словенский, македонский",
+        .errDownloadChecksum: "скачанный файл повреждён (не совпала контрольная сумма) — попробуйте ещё раз",
+        .errDownloadArchive: "скачанный файл не распаковывается — попробуйте ещё раз",
+        .modelChoice: "%@ · ~%d МБ",
         .durationUnderMinute: "< 1 мин",
         .durationMinutes: "%d мин",
         .durationHours: "%d ч",
@@ -291,7 +309,7 @@ public enum L {
         .stepAxWaiting: "Ждём, пока Mynah включат в Системных настройках…",
         .stepLockedHint: "Станет доступно после предыдущего шага.",
         .stepModelTitle: "Модель распознавания",
-        .stepModelHint: "Скачивается один раз (~470 МБ), потом всё работает без интернета.",
+        .stepModelHint: "Скачивается один раз (~%d МБ), потом всё работает без интернета.",
         .stepModelFailed: "Не удалось скачать: %@",
         .stepDone: "Готово",
         .howToTitle: "Как пользоваться",

@@ -1,4 +1,5 @@
 // swift-tools-version: 6.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 import PackageDescription
 
 let package = Package(
@@ -17,14 +18,21 @@ let package = Package(
             name: "MynahCore",
             path: "src/MynahCore"
         ),
-        // Thin wrapper over FluidAudio Parakeet TDT v3 (shared by app and CLI).
+        // tinyasr C API; libtinyasr.a comes from scripts/build-tinyasr.sh (vendor/tinyasr, Rust).
+        .systemLibrary(
+            name: "CTinyASR",
+            path: "src/CTinyASR"
+        ),
+        // Speech engines shared by app and CLI: Parakeet TDT v3 (FluidAudio) and tinyasr.
         .target(
             name: "MynahEngine",
             dependencies: [
                 "MynahCore",
+                "CTinyASR",
                 .product(name: "FluidAudio", package: "FluidAudio"),
             ],
-            path: "src/MynahEngine"
+            path: "src/MynahEngine",
+            linkerSettings: [.unsafeFlags(["-L", Context.packageDirectory + "/.build/tinyasr"])]
         ),
         // Menu-bar app: hotkey, recording, transcription, paste.
         .executableTarget(

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 import AVFoundation
 import AppKit
 import Combine
@@ -25,7 +26,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var hotkeys: GlobalHotkey!
     private var gesture = HotkeyGesture(holdThreshold: 0.4)
     private let recorder = AudioRecorder()
-    private let engine = ParakeetEngine()
+    /// The chosen speech model (R47) and its engine; replaced when another model is chosen.
+    private var activeModel: SpeechModel = .default
+    private var engine: any SpeechEngine = ParakeetEngine()
+    private var modelSwitch = ModelSwitch()
+    /// Bumped on every load, so progress/results of a load that was superseded are ignored.
+    private var loadGeneration = 0
+    private let loads = ModelLoadQueue()
     private let policy = RecordingPolicy(minimumDuration: 0.3)
     private let settingsModel = SettingsModel()
     private let historyModel = HistoryModel()
@@ -37,12 +44,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         didSet {
             refreshIcon()
             syncWelcomeModel()
+            if isBusy(oldValue), !isBusy(status) {
+                DispatchQueue.main.async { [weak self] in self?.applyPendingModel() }
+            }
         }
     }
     private let overlay = OverlayPanel()
     private let media = MediaController()
-    private var liveFactory: LiveSessionFactory?
-    private var liveSession: LiveSession?
+    private var liveStarter: LiveStarter?
+    private var liveSession: LivePreview?
     /// Media was handed to MediaController for this recording (setting is read once at start).
     private var mediaEngaged = false
     /// Always-on hotkeys that another app already owns.
@@ -87,6 +97,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 NSApp.mainMenu = Self.makeMainMenu()
             }
             .store(in: &cancellables)
+        settingsModel.$settings
+            .dropFirst()
+            .map(\.speechModel)
+            .removeDuplicates()
+            .sink { [weak self] model in
+                guard let self else { return }
+                if let next = self.modelSwitch.request(model, active: self.activeModel, busy: self.isBusy(self.status)) {
+                    self.switchModel(to: next)
+                }
+            }
+            .store(in: &cancellables)
         settingsModel.$isCapturingShortcut
             .dropFirst()
             .sink { [weak self] capturing in
@@ -103,7 +124,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             welcomeWindow.show()
         }
 
-        Task { await loadModel() }
+        activeModel = settings.speechModel
+        engine = SpeechEngines.make(activeModel, support: AppPaths.support)
+        startLoading()
+    }
+
+    private func startLoading() {
+        loads.start { [weak self] in await self?.loadModel() }
     }
 
     /// The Welcome checklist mirrors the model download.
@@ -116,21 +143,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func loadModel() async {
+        loadGeneration += 1
+        let generation = loadGeneration
+        let engine = self.engine
+        let model = activeModel
         do {
             let t0 = Date()
             try await engine.load { [weak self] p in
-                Task { @MainActor in self?.status = .loading(p) }
+                Task { @MainActor in
+                    guard let self, generation == self.loadGeneration else { return }
+                    self.status = .loading(p)
+                }
             }
-            Log.info(String(format: "model loaded in %.1fs", Date().timeIntervalSince(t0)))
-            let factory = await engine.liveSessions
-            await MainActor.run {
-                liveFactory = factory
-                status = .ready
-            }
+            let starter = await engine.liveStarter()
+            guard generation == loadGeneration else { return }
+            Log.info(String(format: "model %@ loaded in %.1fs", model.rawValue, Date().timeIntervalSince(t0)))
+            liveStarter = starter
+            status = .ready
         } catch {
-            Log.info("model load failed: \(error)")
-            await MainActor.run { status = .error(.model, error.localizedDescription) }
+            guard generation == loadGeneration else { return }
+            Log.info("model \(model.rawValue) load failed: \(error)")
+            status = .error(.model, error.localizedDescription)
         }
+    }
+
+    private func isBusy(_ status: Status) -> Bool { status == .recording || status == .transcribing }
+
+    /// Unloads the current model and loads (downloading if needed) `model` (R49).
+    private func switchModel(to model: SpeechModel) {
+        Log.info("switch model \(activeModel.rawValue) → \(model.rawValue)")
+        activeModel = model
+        engine = SpeechEngines.make(model, support: AppPaths.support)
+        liveStarter = nil
+        status = .loading(0)
+        startLoading()
+    }
+
+    /// A model chosen during a dictation is loaded once it is finished.
+    private func applyPendingModel() {
+        guard !isBusy(status), let next = modelSwitch.finished(active: activeModel) else { return }
+        switchModel(to: next)
     }
 
     // MARK: hotkeys
@@ -229,12 +281,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Live text + level meter in the bar. The pasted text still comes from the batch pass.
     private func startLivePreview() {
         let showBar = settings.recordingWindow == .bar
-        let session = showBar ? liveFactory?.start { [weak self] text in
+        let session = showBar ? liveStarter?({ [weak self] text in
             Task { @MainActor in
                 guard let self, self.status == .recording, !text.isEmpty else { return }
                 self.overlay.state.text = text
             }
-        } : nil
+        }) : nil
         liveSession = session
         guard showBar else { return }
         recorder.onChunk = { [weak self] buffer, chunk in
@@ -272,9 +324,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         endLivePreview()
         unregisterRecordingHotkeys()
         let targetApp = NSWorkspace.shared.frontmostApplication
-        let duration = RecordingPolicy.duration(sampleCount: samples.count, sampleRate: ParakeetEngine.sampleRate)
+        let duration = RecordingPolicy.duration(sampleCount: samples.count, sampleRate: SpeechEngines.sampleRate)
         Log.info(String(format: "recording stop %.2fs send=%@", duration, send ? "yes" : "no"))
-        guard policy.shouldTranscribe(sampleCount: samples.count, sampleRate: ParakeetEngine.sampleRate) else {
+        guard policy.shouldTranscribe(sampleCount: samples.count, sampleRate: SpeechEngines.sampleRate) else {
             overlay.hide()
             status = .ready
             return
@@ -374,6 +426,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
         menu.addItem(.separator())
+        menu.addItem(modelMenuItem())
         addItem(menu, L.t(.menuSettings), #selector(openSettings), key: ",")
         addItem(menu, L.t(.menuHowToUse), #selector(openWelcome))
         addItem(menu, L.t(.menuOpenHistory), #selector(openHistory))
@@ -390,6 +443,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
         item.target = self
         menu.addItem(item)
+    }
+
+    /// «Speech model» submenu: the chosen model is checked (R47).
+    private func modelMenuItem() -> NSMenuItem {
+        let item = NSMenuItem(title: L.t(.speechModel), action: nil, keyEquivalent: "")
+        let submenu = NSMenu()
+        for model in SpeechModel.allCases {
+            let option = NSMenuItem(title: model.title(L.current), action: #selector(selectModel(_:)), keyEquivalent: "")
+            option.target = self
+            option.representedObject = model.rawValue
+            option.state = model == settings.speechModel ? .on : .off
+            submenu.addItem(option)
+        }
+        item.submenu = submenu
+        return item
+    }
+
+    @objc private func selectModel(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let model = SpeechModel(rawValue: raw) else { return }
+        settingsModel.settings.speechModel = model  // saved; the settings observer switches the engine
     }
 
     @objc private func copyEntry(_ sender: NSMenuItem) {
@@ -418,8 +491,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if await engine.isReady {
                 await MainActor.run { status = .ready }
             } else {
-                await MainActor.run { status = .loading(0) }
-                await loadModel()
+                await MainActor.run {
+                    status = .loading(0)
+                    startLoading()
+                }
             }
         }
     }

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // User story: I listen to music while working. When I start dictating, whatever is playing
 // (Chrome, Spotify, Music…) pauses so it doesn't disturb me or the recognition. As soon as
 // I release the hotkey (or press Esc) it resumes — but only if Mynah paused it.

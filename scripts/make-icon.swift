@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Draws the Mynah app icon (a mynah singing sound waves) and writes resources/AppIcon.icns.
 //   swift scripts/make-icon.swift
 import AppKit

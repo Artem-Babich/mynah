@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // User story: while I dictate, a bar appears at the top-centre of the screen I'm working on.
 // It shows what I'm saying as live text, a microphone level meter and a recording timer,
 // so I can see the app is hearing me. Long dictations show the most recent words.

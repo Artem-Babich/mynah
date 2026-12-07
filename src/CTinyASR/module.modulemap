@@ -1,0 +1,7 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// tinyasr C API (vendor/tinyasr, GPL-3.0-or-later). The static library is built by scripts/build-tinyasr.sh.
+module CTinyASR [system] {
+    header "../../vendor/tinyasr/include/tinyasr.h"
+    link "tinyasr"
+    export *
+}

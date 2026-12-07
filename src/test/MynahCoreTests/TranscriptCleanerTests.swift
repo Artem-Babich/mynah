@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // User story: after I stop dictating, the recognised text is pasted into the app I'm in.
 // The text must be tidy (no stray leading/trailing whitespace or double spaces),
 // and if nothing was recognised, nothing is pasted at all.

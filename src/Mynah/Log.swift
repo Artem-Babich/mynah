@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 import Foundation
 
 /// Append-only log at ~/Library/Logs/Mynah/Mynah.log

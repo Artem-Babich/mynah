@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // User story: when I record a new shortcut in Settings → Shortcuts, Mynah stops me from
 // picking something that would break normal typing (a bare letter as an always-on global hotkey)
 // or a combination already used by another action, and tells me why.
