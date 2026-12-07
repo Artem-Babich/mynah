@@ -24,7 +24,7 @@ Personal local dictation app for macOS (superwhisper-style), built from scratch.
 - R13. Menu-bar only app (no Dock icon). Icon reflects state: loading / ready / recording (red) / transcribing (blue) / error (orange).
 - R14. Short sounds on start (Tink), stop (Pop), cancel (Funk).
 - R15. Menu shows the 10 latest dictations; clicking one copies it.
-- R16. Menu links: open history JSON, open log, grant Accessibility (when missing), reset error, quit.
+- R16. Menu links: open history JSON, open log, «Check for Updates…» (R54), grant Accessibility (when missing), reset error, quit.
 
 ## Live bar (overlay)
 - R19. While recording, a floating bar appears at the **top-centre** of the screen under the mouse cursor. It never takes focus or mouse clicks, so the text still pastes into the app you were in.
@@ -55,7 +55,7 @@ Personal local dictation app for macOS (superwhisper-style), built from scratch.
 ## Distribution (2026-11-26)
 - R36. Users install without cloning: a **signed (Developer ID) and notarized DMG** on GitHub Releases (drag to Applications), or Homebrew: `brew tap artem-babich/tap && brew trust artem-babich/tap && brew install --cask mynah` (current Homebrew refuses third-party casks until the tap is trusted). Gatekeeper opens it without warnings; the app inside is stapled so it also opens offline after being copied out of the DMG.
 - R37. Requirements stated to users: macOS 14+, Apple Silicon or Intel — the app is one **universal** binary (arm64 + x86_64; updated 2026-11-26, was Apple Silicon only). The cask declares `macos: >= :sonoma` and no architecture limit; `zap` removes Mynah's settings/history and logs, not the shared FluidAudio model cache.
-- R38. Releases come from `scripts/release.sh <version>`: dry run builds, tests, signs, notarizes app + DMG and checks Gatekeeper; `--publish` (only from an up-to-date, clean `main`, new tag) also tags `v<version>`, creates the GitHub Release with the DMG and opens a PR in the tap with the new version/sha256.
+- R38. Releases come from `scripts/release.sh <version>`: dry run builds, tests, signs, notarizes app + DMG, checks Gatekeeper, signs the DMG for updates and writes `appcast.xml` (R55); `--publish` (only from an up-to-date, clean `main`, new tag) also tags `v<version>`, creates the GitHub Release with the DMG and `appcast.xml` and opens a PR in the tap with the new version/sha256.
 
 ## Name and paths
 - R39. App name **Mynah**, bundle ID `xyz.babich.mynah`, repo `Artem-Babich/mynah`, cask `mynah`, data folder `~/Library/Application Support/Mynah`, logs `~/Library/Logs/Mynah`.
@@ -76,11 +76,16 @@ Personal local dictation app for macOS (superwhisper-style), built from scratch.
 - R53. The Welcome checklist's step 3 «Speech model» (R42) has the same model picker as the menu and Settings (R47); each choice is labelled with its languages and download size. Parakeet starts downloading right away by default, as before. Choosing another model in step 3 starts downloading that model; the step's hint and progress then refer to it (from 0 %, never the previous model's ✅). The choice is the same `speechModel` setting, so the menu and Settings show it too. (2026-12-07)
 
 ## License (2026-12-06)
-- R52. Mynah is licensed under the **GNU GPL v3.0 or later** (`GPL-3.0-or-later`, `LICENSE`; updated 2026-12-07, was v3.0), because it links the GPL tinyasr library; every own source file has an `SPDX-License-Identifier: GPL-3.0-or-later` header. The README states the license and credits tinyasr and its models (GPL-3.0-or-later), their training data YODAS (ESPnet, CC BY 3.0), Silero VAD (MIT), FluidAudio (Apache-2.0), mediaremote-adapter (BSD-3) and the Parakeet v3 model (CC-BY-4.0).
+- R52. Mynah is licensed under the **GNU GPL v3.0 or later** (`GPL-3.0-or-later`, `LICENSE`; updated 2026-12-07, was v3.0), because it links the GPL tinyasr library; every own source file has an `SPDX-License-Identifier: GPL-3.0-or-later` header. The README states the license and credits tinyasr and its models (GPL-3.0-or-later), their training data YODAS (ESPnet, CC BY 3.0), Silero VAD (MIT), FluidAudio (Apache-2.0), mediaremote-adapter (BSD-3), Sparkle (MIT; its license file ships inside the app, 2026-12-07) and the Parakeet v3 model (CC-BY-4.0).
+
+## Updates (2026-12-07)
+- R54. Mynah updates itself with **Sparkle 2**. It checks for a new version automatically **once a day** (no "check automatically?" question first) and never installs anything without asking: a new version opens Sparkle's standard window (Install / Remind Me Later / Skip This Version); automatic silent installs are not offered. The menu-bar menu has «Check for Updates…» (Russian: «Проверить обновления…») to check right away.
+- R55. The update feed is `appcast.xml` attached to the **latest GitHub Release** (`https://github.com/Artem-Babich/mynah/releases/latest/download/appcast.xml`). Its entry points at that release's notarized DMG, carries the version, the minimum macOS (14.0) and an **EdDSA signature** of the DMG; Sparkle refuses an update whose signature does not match the public key built into the app. `scripts/release.sh` signs the DMG, checks the signature against the app's public key and writes the appcast itself. The private signing key lives only on the release machine — in the git-ignored file `.sparkle-ed-key` (used for signing) with the original in the login Keychain — never in the repository.
+- R56. The Homebrew cask declares `auto_updates true`, so a plain `brew upgrade` does not fight the app's own updates (it skips Mynah unless `--greedy`; naming it — `brew upgrade --cask mynah` — still upgrades it). Users of 0.4.0 and older have no updater yet and move to 0.5.0 via `brew upgrade --cask mynah` or the DMG; the 0.5.0 release notes say so.
 
 ## History & logs
 - R17. Every dictation is stored newest-first in `~/Library/Application Support/Mynah/history.json`, capped at 500 entries; survives restarts; a corrupted file never blocks startup.
 - R18. Log file: `~/Library/Logs/Mynah/Mynah.log`.
 
 ## Out of MVP (next stages)
-- Modes with LLM post-processing, vocabulary hints for the model (boosting), meeting recording, more models in the list (R47), mouse-button shortcut, auto mic gain, updates.
+- Modes with LLM post-processing, vocabulary hints for the model (boosting), meeting recording, more models in the list (R47), mouse-button shortcut, auto mic gain.

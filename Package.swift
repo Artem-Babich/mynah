@@ -11,6 +11,8 @@ let package = Package(
     ],
     dependencies: [
         .package(url: "https://github.com/FluidInference/FluidAudio.git", from: "0.18.4"),
+        // Self-update (R54): MIT, binary framework copied into Mynah.app/Contents/Frameworks by build-app.sh.
+        .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.10.1"),
     ],
     targets: [
         // Pure logic, no audio/UI/model dependencies — fully unit-tested.
@@ -37,8 +39,13 @@ let package = Package(
         // Menu-bar app: hotkey, recording, transcription, paste.
         .executableTarget(
             name: "Mynah",
-            dependencies: ["MynahCore", "MynahEngine"],
-            path: "src/Mynah"
+            dependencies: [
+                "MynahCore",
+                "MynahEngine",
+                .product(name: "Sparkle", package: "Sparkle"),
+            ],
+            path: "src/Mynah",
+            linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]
         ),
         // CLI: download the model and transcribe a file (smoke test without UI).
         .executableTarget(

@@ -7,6 +7,7 @@ cask "mynah" do
   desc "Local push-to-talk dictation with a live preview bar"
   homepage "https://github.com/Artem-Babich/mynah"
 
+  auto_updates true
   depends_on macos: ">= :sonoma"
 
   app "Mynah.app"

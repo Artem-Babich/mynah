@@ -5,3 +5,4 @@ build/
 .DS_Store
 dist/
 .release.env
+.sparkle-ed-key

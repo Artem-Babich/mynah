@@ -50,6 +50,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
     private let overlay = OverlayPanel()
+    private var updater: Updater!
     private let media = MediaController()
     private var liveStarter: LiveStarter?
     private var liveSession: LivePreview?
@@ -64,7 +65,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: lifecycle
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        Log.info("launch")
+        Log.info("launch \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?")")
+        updater = Updater()
         L.current = settings.language
         NSApp.mainMenu = Self.makeMainMenu()
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -431,6 +433,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         addItem(menu, L.t(.menuHowToUse), #selector(openWelcome))
         addItem(menu, L.t(.menuOpenHistory), #selector(openHistory))
         addItem(menu, L.t(.menuOpenLog), #selector(openLog))
+        let updates = NSMenuItem(title: L.t(.menuCheckForUpdates), action: #selector(Updater.checkForUpdates(_:)), keyEquivalent: "")
+        updates.target = updater
+        menu.addItem(updates)
         if !Paster.isTrusted {
             addItem(menu, L.t(.menuGrantAccessibility), #selector(openAccessibility))
         }

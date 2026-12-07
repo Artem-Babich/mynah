@@ -31,7 +31,7 @@ public enum L {
         // status & menu
         case loadingModel, loadingModelPercent, ready, readyNoHotkey, tapOrHold, holdOnly, recording, transcribing
         case hotkeyTaken, historyEmpty, recentHeader
-        case menuSettings, menuOpenHistory, menuOpenLog, menuGrantAccessibility, menuResetError, menuQuit
+        case menuSettings, menuOpenHistory, menuOpenLog, menuCheckForUpdates, menuGrantAccessibility, menuResetError, menuQuit
         case errModel, errMicrophone, errNoAccessibility, errTranscription, errModelNotLoaded
         case errNoMicrophone, errAudioConversion
         // hidden main menu
@@ -75,6 +75,7 @@ public enum L {
         .menuSettings: "Settings…",
         .menuOpenHistory: "Open history (JSON)",
         .menuOpenLog: "Open log",
+        .menuCheckForUpdates: "Check for Updates…",
         .menuGrantAccessibility: "Allow pasting (Accessibility)…",
         .menuResetError: "Reset error",
         .menuQuit: "Quit",
@@ -207,6 +208,7 @@ public enum L {
         .menuSettings: "Настройки…",
         .menuOpenHistory: "Открыть историю (JSON)",
         .menuOpenLog: "Открыть лог",
+        .menuCheckForUpdates: "Проверить обновления…",
         .menuGrantAccessibility: "Разрешить вставку (Accessibility)…",
         .menuResetError: "Сбросить ошибку",
         .menuQuit: "Выход",

@@ -24,6 +24,9 @@ brew install --cask mynah
    You can pick another model right in that step of the Welcome window, in the menu bar or in Settings.
    A tinyasr model is downloaded the first time you choose it (to `~/Library/Application Support/Mynah/Models/tinyasr`).
 
+**Updates**: since 0.5.0 Mynah checks for a new version once a day and asks before installing it; menu bar →
+**Check for Updates…** checks right away. Updating from 0.4.0 or older: `brew upgrade --cask mynah` or download the DMG once more.
+
 ## Build from source
 ```bash
 scripts/build-app.sh          # → build/Mynah.app (signed with your Apple Development identity)
@@ -58,10 +61,15 @@ Requirements: `docs/requirements.md`. Log: `~/Library/Logs/Mynah/Mynah.log`.
 One-time: a **Developer ID Application** certificate in the login keychain and a notarytool profile
 (`xcrun notarytool store-credentials <profile> --key AuthKey_….p8 --key-id … --issuer …`),
 named in a git-ignored `.release.env`: `NOTARY_PROFILE=<profile>`.
+Updates (Sparkle) need the EdDSA private key in the git-ignored `.sparkle-ed-key`; its public key is `SUPublicEDKey`
+in `resources/Info.plist`. The original is in the login keychain:
+`.build/artifacts/sparkle/Sparkle/bin/generate_keys --account mynah -x .sparkle-ed-key` re-exports it.
+Losing this key means installed copies can no longer be updated automatically — keep a backup in a password manager.
 ```bash
-scripts/release.sh 0.2.0            # dry run: tests, build, sign, notarize app + DMG → dist/
-scripts/release.sh 0.2.0 --publish  # from an up-to-date main: tag, GitHub Release, Homebrew tap PR
+scripts/release.sh 0.2.0            # dry run: tests, build, sign, notarize app + DMG, Sparkle-sign, appcast.xml → dist/
+scripts/release.sh 0.2.0 --publish  # from an up-to-date main: tag, GitHub Release (DMG + appcast.xml), Homebrew tap PR
 ```
+Optional `docs/release-notes/<version>.md` goes above the generated release notes.
 
 ## License
 Copyright (c) 2026 Artem Babich. Mynah is free software: you can redistribute it and/or modify it under the terms of the
@@ -75,3 +83,4 @@ Third-party:
 - [FluidAudio](https://github.com/FluidInference/FluidAudio) — Apache-2.0 (incl. its prebuilt [text-processing-rs](https://github.com/FluidInference/text-processing-rs), Apache-2.0).
 - [Parakeet TDT 0.6b v3](https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml) model — CC-BY-4.0 (NVIDIA; CoreML conversion by FluidInference).
 - [mediaremote-adapter](https://github.com/ejbills/mediaremote-adapter) — BSD-3-Clause, vendored in `vendor/mediaremote-adapter`.
+- [Sparkle](https://sparkle-project.org) — self-update framework, MIT (bundled in `Mynah.app/Contents/Frameworks`).
