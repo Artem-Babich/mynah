@@ -44,6 +44,20 @@ cp -R .build/mediaremote-adapter/MediaRemoteAdapter.framework "$MR/"
 cp vendor/mediaremote-adapter/bin/mediaremote-adapter.pl "$MR/"
 codesign --force --options runtime $TIMESTAMP --sign "$SIGN_ID" "$MR/MediaRemoteAdapter.framework"
 
+# Sparkle (R54, MIT): the framework from SwiftPM's build dir (already universal) into Contents/Frameworks,
+# found via the executable's @executable_path/../Frameworks rpath (Package.swift). Nested helpers are
+# re-signed with our identity, innermost first (Sparkle's documented order for Developer ID apps).
+FW="$APP/Contents/Frameworks/Sparkle.framework"
+mkdir -p "$APP/Contents/Frameworks"
+ditto .build/arm64-apple-macosx/release/Sparkle.framework "$FW"
+cp .build/artifacts/sparkle/Sparkle/LICENSE "$APP/Contents/Resources/Sparkle-LICENSE"  # MIT notice ships with the binary
+codesign --force --options runtime $TIMESTAMP --sign "$SIGN_ID" "$FW/Versions/B/XPCServices/Installer.xpc"
+codesign --force --options runtime $TIMESTAMP --sign "$SIGN_ID" --preserve-metadata=entitlements \
+  "$FW/Versions/B/XPCServices/Downloader.xpc"
+codesign --force --options runtime $TIMESTAMP --sign "$SIGN_ID" "$FW/Versions/B/Autoupdate"
+codesign --force --options runtime $TIMESTAMP --sign "$SIGN_ID" "$FW/Versions/B/Updater.app"
+codesign --force --options runtime $TIMESTAMP --sign "$SIGN_ID" "$FW"
+
 codesign --force --options runtime $TIMESTAMP --entitlements resources/Mynah.entitlements \
   --sign "$SIGN_ID" "$APP"
 codesign --verify --strict --verbose=1 "$APP"

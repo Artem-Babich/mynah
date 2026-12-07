@@ -1,15 +1,20 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Build, sign with Developer ID, notarize and package Mynah as a DMG.
+# Build, sign with Developer ID, notarize and package Mynah as a DMG, signed for Sparkle updates.
 #
-#   scripts/release.sh 0.1.0             build + notarize + DMG into dist/ (nothing is published)
-#   scripts/release.sh 0.1.0 --publish   …then tag v0.1.0, create the GitHub Release with the DMG
-#                                         and open a PR in the Homebrew tap with the new version
+#   scripts/release.sh 0.1.0             build + notarize + DMG + appcast.xml into dist/ (nothing is published)
+#   scripts/release.sh 0.1.0 --publish   …then tag v0.1.0, create the GitHub Release with the DMG and
+#                                         appcast.xml, and open a PR in the Homebrew tap with the new version
+#   An optional docs/release-notes/<version>.md is put above the generated release notes.
 #
 # Needs (one-time, see README → Releasing):
 #   - "Developer ID Application" identity in the login keychain
 #   - notarytool keychain profile, named in a git-ignored .release.env: NOTARY_PROFILE=<profile>
 #   - gh CLI logged in
+#   - Sparkle EdDSA private key in the git-ignored file .sparkle-ed-key (R55); its public key is
+#     SUPublicEDKey in resources/Info.plist. The original also sits in the login keychain (account "mynah"):
+#     .build/artifacts/sparkle/Sparkle/bin/generate_keys --account mynah -x .sparkle-ed-key  (re-export)
+#     A file, not the keychain, so signing needs no keychain "Allow" click. Never commit or print it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -26,6 +31,10 @@ TAP_REPO="${TAP_REPO:-Artem-Babich/homebrew-tap}"
 DIST=dist
 APP=build/Mynah.app
 DMG="$DIST/Mynah-$VERSION.dmg"
+APPCAST="$DIST/appcast.xml"
+SPARKLE_BIN=.build/artifacts/sparkle/Sparkle/bin
+SPARKLE_KEY="${SPARKLE_KEY:-.sparkle-ed-key}"
+NOTES_FILE="docs/release-notes/$VERSION.md"
 
 if [[ "$PUBLISH" == "--publish" ]]; then
   [[ -z "$(git status --porcelain)" ]] || { echo "working tree is not clean" >&2; exit 1; }
@@ -42,14 +51,18 @@ notarize() {
   local out
   # Usually minutes; a new team's first submissions can take an hour or more.
   out=$(xcrun notarytool submit "$1" --keychain-profile "$NOTARY_PROFILE" --wait --timeout "${NOTARY_TIMEOUT:-2h}" 2>&1) || true
-  echo "$out" | grep -E "id:|status:" | tail -3
+  echo "$out" | grep -E "id:|status:" | tail -3 || true  # no match (e.g. missing profile) must reach the error below
   if ! echo "$out" | grep -q "status: Accepted"; then
     local id; id=$(echo "$out" | awk '/^ *id:/{print $2; exit}')
     [[ -n "$id" ]] && xcrun notarytool log "$id" --keychain-profile "$NOTARY_PROFILE" >&2 || true
+    [[ -z "$id" ]] && echo "$out" | tail -3 >&2  # never submitted: show notarytool's own error
     echo "notarization failed for $1" >&2
     exit 1
   fi
 }
+
+[[ -f "$SPARKLE_KEY" ]] || { echo "no Sparkle private key file $SPARKLE_KEY (see header)" >&2; exit 1; }
+swift package ${SWIFTPM_FLAGS:---disable-sandbox} resolve >/dev/null  # downloads Sparkle's tools
 
 echo "▶ tests"
 scripts/build-tinyasr.sh >/dev/null  # swift test links the tinyasr library
@@ -81,12 +94,25 @@ spctl --assess --type open --context context:primary-signature -vv "$DMG" 2>&1 |
 SHA256=$(shasum -a 256 "$DMG" | cut -d' ' -f1)
 echo "✔ $DMG  sha256=$SHA256"
 
+echo "▶ Sparkle signature + appcast"
+ED_SIGNATURE=$("$SPARKLE_BIN/sign_update" --ed-key-file "$SPARKLE_KEY" -p "$DMG")
+# Checked against the key built into the app: a wrong private key would ship an update nobody accepts.
+swift scripts/check-ed-signature.swift "$(plutil -extract SUPublicEDKey raw resources/Info.plist)" "$DMG" "$ED_SIGNATURE"
+sed -e "s/__VERSION__/$VERSION/g" -e "s|__ED_SIGNATURE__|$ED_SIGNATURE|" -e "s/__LENGTH__/$(stat -f%z "$DMG")/" \
+  -e "s/__PUB_DATE__/$(LC_ALL=C date -u '+%a, %d %b %Y %H:%M:%S +0000')/" \
+  resources/appcast.xml.template > "$APPCAST"
+xmllint --noout "$APPCAST"
+echo "✔ $APPCAST"
+
 [[ "$PUBLISH" == "--publish" ]] || { echo "dry run: nothing published (add --publish)"; exit 0; }
 
 echo "▶ GitHub Release v$VERSION"
 git tag -a "v$VERSION" -m "Mynah $VERSION"
 git push origin "v$VERSION"
-gh release create "v$VERSION" "$DMG" --repo "$REPO" --title "Mynah $VERSION" --generate-notes
+NOTES=""; [[ -f "$NOTES_FILE" ]] && NOTES=$(cat "$NOTES_FILE")
+# The appcast rides on the release: installed copies read releases/latest/download/appcast.xml (R55).
+gh release create "v$VERSION" "$DMG" "$APPCAST" --repo "$REPO" --title "Mynah $VERSION" \
+  --generate-notes --notes "$NOTES"
 
 echo "▶ Homebrew tap PR"
 TAP=$(mktemp -d)

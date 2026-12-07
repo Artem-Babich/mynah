@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Sparkle update feed (R55). scripts/release.sh fills the placeholders and attaches the result
+     to the GitHub Release as appcast.xml; the app reads it from releases/latest/download/. -->
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+  <channel>
+    <title>Mynah</title>
+    <link>https://github.com/Artem-Babich/mynah</link>
+    <item>
+      <title>Mynah __VERSION__</title>
+      <pubDate>__PUB_DATE__</pubDate>
+      <sparkle:version>__VERSION__</sparkle:version>
+      <sparkle:shortVersionString>__VERSION__</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <sparkle:fullReleaseNotesLink>https://github.com/Artem-Babich/mynah/releases/tag/v__VERSION__</sparkle:fullReleaseNotesLink>
+      <enclosure url="https://github.com/Artem-Babich/mynah/releases/download/v__VERSION__/Mynah-__VERSION__.dmg"
+                 length="__LENGTH__"
+                 type="application/octet-stream"
+                 sparkle:edSignature="__ED_SIGNATURE__"/>
+    </item>
+  </channel>
+</rss>
