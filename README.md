@@ -4,6 +4,7 @@ Local push-to-talk dictation for macOS. ⌥W → speak → text appears in the a
 Speech models, picked from the menu bar or Settings → General:
 - **Parakeet TDT v3** (default, 25 languages) on the Neural Engine via [FluidAudio](https://github.com/FluidInference/FluidAudio);
 - **tinyasr** `en-ru-uk` (English, Russian, Ukrainian) and `bg-sr-hr-bs-sl-mk` (Bulgarian, Serbian, Croatian, Bosnian, Slovenian, Macedonian) via [tinyasr](https://github.com/dkaraush/tinyasr) — small (~35 MB) models with their own live preview.
+  Settings → General → **Recognition languages** limits a tinyasr model to the languages you check (e.g. uncheck Ukrainian if Russian comes out as Ukrainian).
 
 ## Install
 Requires **macOS 14 Sonoma** or later. Universal app: Apple Silicon and Intel (on Intel speech recognition runs without the Neural Engine and is slower).
@@ -39,7 +40,7 @@ tinyasr models in `~/Library/Application Support/Mynah/Models/tinyasr`.
 
 ## Use
 Menu bar → **Speech model**: Parakeet v3 / tinyasr models (the choice is remembered).
-Menu bar → **Settings…** (⌘,): speech model, interface language (English / Русский), shortcuts, sounds, microphone, media pause, live bar on/off, launch at login, vocabulary replacements, stats.
+Menu bar → **Settings…** (⌘,): speech model and its recognition languages (tinyasr), interface language (English / Русский), shortcuts, sounds, microphone, media pause, live bar on/off, launch at login, vocabulary replacements, stats.
 
 | Action | Result |
 |---|---|

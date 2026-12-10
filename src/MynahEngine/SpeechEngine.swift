@@ -23,6 +23,12 @@ public protocol SpeechEngine: Actor {
     func transcribe(file url: URL) async throws -> String
     /// nil until `load()` succeeded.
     func liveStarter() -> LiveStarter?
+    /// Recognition languages for the next pass and live session (R57); [] = all. Parakeet has no such option.
+    nonisolated func setLanguages(_ codes: [String])
+}
+
+extension SpeechEngine {
+    public nonisolated func setLanguages(_ codes: [String]) {}
 }
 
 public enum SpeechEngines {

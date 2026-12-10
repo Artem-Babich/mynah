@@ -54,6 +54,7 @@ public enum L {
         // speech models
         case speechModel, modelParakeet, modelTinyEnRuUk, modelTinyBgSrHrBsSlMk
         case errDownloadChecksum, errDownloadArchive, modelChoice
+        case recognitionLanguages, recognitionLanguagesHint
         // durations
         case durationUnderMinute, durationMinutes, durationHours, durationHoursMinutes
         // welcome checklist
@@ -160,6 +161,8 @@ public enum L {
         .errDownloadChecksum: "the downloaded file is damaged (checksum mismatch) — try again",
         .errDownloadArchive: "the downloaded file can't be unpacked — try again",
         .modelChoice: "%@ · ~%d MB",
+        .recognitionLanguages: "Recognition languages",
+        .recognitionLanguagesHint: "Mynah recognizes speech only in the checked languages. At least one stays checked.",
         .durationUnderMinute: "< 1 min",
         .durationMinutes: "%d min",
         .durationHours: "%d h",
@@ -293,6 +296,8 @@ public enum L {
         .errDownloadChecksum: "скачанный файл повреждён (не совпала контрольная сумма) — попробуйте ещё раз",
         .errDownloadArchive: "скачанный файл не распаковывается — попробуйте ещё раз",
         .modelChoice: "%@ · ~%d МБ",
+        .recognitionLanguages: "Языки распознавания",
+        .recognitionLanguagesHint: "Mynah распознаёт речь только на отмеченных языках. Хотя бы один остаётся отмеченным.",
         .durationUnderMinute: "< 1 мин",
         .durationMinutes: "%d мин",
         .durationHours: "%d ч",

@@ -11,11 +11,22 @@ final class TinyModels: @unchecked Sendable {
     deinit { tinyasr_free(pointer) }
 }
 
+/// The checked recognition languages (R57); set from the main actor, read when a pass or live session starts.
+final class LanguageChoice: @unchecked Sendable {
+    private let lock = NSLock()
+    private var codes: [String] = []
+    var value: [String] {
+        get { lock.withLock { codes } }
+        set { lock.withLock { codes = newValue } }
+    }
+}
+
 /// tinyasr Zipformer models (vendor/tinyasr, GPL-3.0-or-later): small, downloaded on first use (R48, R50).
 public actor TinyASREngine: SpeechEngine {
     public let model: SpeechModel
     public let directory: URL
     private var models: TinyModels?
+    private let languages = LanguageChoice()
 
     public init(model: SpeechModel, directory: URL) {
         self.model = model
@@ -23,6 +34,9 @@ public actor TinyASREngine: SpeechEngine {
     }
 
     public var isReady: Bool { models != nil }
+
+    /// Applies to the next pass and live session; [] = all of the model's languages.
+    public nonisolated func setLanguages(_ codes: [String]) { languages.value = codes }
 
     public func load(progress: (@Sendable (Double) -> Void)?) async throws {
         if models != nil { return }
@@ -61,7 +75,10 @@ public actor TinyASREngine: SpeechEngine {
     /// Full-context second pass (beam 4, the library default) over the whole recording.
     public func transcribe(samples: [Float]) async throws -> String {
         guard let models else { throw EngineError.notLoaded }
-        let file = samples.withUnsafeBufferPointer { tinyasr_file_new(models.pointer, $0.baseAddress, $0.count, nil, 0) }
+        let langs = TinyASRLanguages.arguments(languages.value).langs
+        let file = samples.withUnsafeBufferPointer { pcm in
+            withOptionalCString(langs) { tinyasr_file_new(models.pointer, pcm.baseAddress, pcm.count, $0, 0) }
+        }
         defer { tinyasr_file_free(file) }
         var pieces: [String] = []
         while let piece = tinyasr_file_next(file) { pieces.append(String(cString: piece)) }
@@ -73,7 +90,10 @@ public actor TinyASREngine: SpeechEngine {
     }
 
     public func liveStarter() -> LiveStarter? {
-        models.map { models in { @Sendable onText in TinyLiveSession(models: models, onText: onText) } }
+        let languages = self.languages
+        return models.map { models in
+            { @Sendable onText in TinyLiveSession(models: models, languages: languages.value, onText: onText) }
+        }
     }
 
     /// The library's advice for Apple: as many threads as performance cores.
@@ -95,10 +115,13 @@ final class TinyLiveSession: LivePreview, @unchecked Sendable {
     private var text = TinyASRLiveText()  // queue only
     private let onText: @Sendable (String) -> Void
 
-    init(models: TinyModels, onText: @escaping @Sendable (String) -> Void) {
+    init(models: TinyModels, languages: [String], onText: @escaping @Sendable (String) -> Void) {
         self.models = models
         self.onText = onText
-        session = tinyasr_session_new(models.pointer, nil, nil, nil, 0, 0)
+        let args = TinyASRLanguages.arguments(languages)
+        session = withOptionalCString(args.langs) { langs in
+            withOptionalCString(args.startLang) { start in tinyasr_session_new(models.pointer, langs, start, nil, 0, 0) }
+        }
     }
 
     func feed(_ buffer: AVAudioPCMBuffer) {
@@ -128,6 +151,12 @@ final class TinyLiveSession: LivePreview, @unchecked Sendable {
         // stop() not called: every queued push retains self, so none can still be using the session.
         if let session { tinyasr_session_free(session) }
     }
+}
+
+/// `body` gets a C string for `string`, or NULL for nil.
+private func withOptionalCString<R>(_ string: String?, _ body: (UnsafePointer<CChar>?) -> R) -> R {
+    guard let string else { return body(nil) }
+    return string.withCString { body($0) }
 }
 
 /// URLSession download with byte progress; returns the whole file (model files are tens of MB).
