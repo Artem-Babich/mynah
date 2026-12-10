@@ -110,6 +110,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 }
             }
             .store(in: &cancellables)
+        // Recognition languages apply to the next dictation, without reloading the model (R57).
+        settingsModel.$settings
+            .dropFirst()
+            .removeDuplicates { $0.recognitionLanguages == $1.recognitionLanguages }
+            .sink { [weak self] settings in
+                guard let self else { return }
+                self.engine.setLanguages(settings.languages(for: self.activeModel))
+            }
+            .store(in: &cancellables)
         settingsModel.$isCapturingShortcut
             .dropFirst()
             .sink { [weak self] capturing in
@@ -128,6 +137,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         activeModel = settings.speechModel
         engine = SpeechEngines.make(activeModel, support: AppPaths.support)
+        engine.setLanguages(settings.languages(for: activeModel))
         startLoading()
     }
 
@@ -176,6 +186,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Log.info("switch model \(activeModel.rawValue) → \(model.rawValue)")
         activeModel = model
         engine = SpeechEngines.make(model, support: AppPaths.support)
+        engine.setLanguages(settings.languages(for: model))
         liveStarter = nil
         status = .loading(0)
         startLoading()

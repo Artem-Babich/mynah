@@ -62,6 +62,8 @@ public struct AppSettings: Equatable, Sendable {
     public var onboardingCompleted: Bool = false
     /// Speech model used for live preview and the pasted text (R47).
     public var speechModel: SpeechModel = .default
+    /// Checked recognition languages per tinyasr model (key: model id); read via `languages(for:)` (R57).
+    public var recognitionLanguages: [String: [String]] = [:]
 
     public init() {}
 }
@@ -70,7 +72,7 @@ extension AppSettings: Codable {
     private enum Keys: String, CodingKey {
         case toggleHotkey, pushToTalkHotkey, cancelHotkey, sendHotkey, soundTheme, soundVolume,
             inputDeviceUID, mediaWhileRecording, recordingWindow, replacements, language, onboardingCompleted,
-            speechModel
+            speechModel, recognitionLanguages
     }
 
     // Every key is optional: files from older versions keep their values, new ones get defaults.
@@ -96,6 +98,8 @@ extension AppSettings: Codable {
         language = (try? c.decodeIfPresent(AppLanguage.self, forKey: .language)) ?? d.language
         onboardingCompleted = (try? c.decodeIfPresent(Bool.self, forKey: .onboardingCompleted)) ?? d.onboardingCompleted
         speechModel = (try? c.decodeIfPresent(SpeechModel.self, forKey: .speechModel)) ?? d.speechModel
+        recognitionLanguages = (try? c.decodeIfPresent([String: [String]].self, forKey: .recognitionLanguages))
+            ?? d.recognitionLanguages
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -113,6 +117,7 @@ extension AppSettings: Codable {
         try c.encode(language, forKey: .language)
         try c.encode(onboardingCompleted, forKey: .onboardingCompleted)
         try c.encode(speechModel, forKey: .speechModel)
+        try c.encode(recognitionLanguages, forKey: .recognitionLanguages)
     }
 }
 

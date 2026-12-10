@@ -347,6 +347,24 @@ private struct GeneralPage: View {
                 }
             }
 
+            // R57: tinyasr only; Parakeet has no language option.
+            let speechModel = model.settings.speechModel
+            if !speechModel.languages.isEmpty {
+                let checked = model.settings.languages(for: speechModel)
+                Section {
+                    ForEach(speechModel.languages, id: \.self) { code in
+                        Toggle(RecognitionLanguage.name(code), isOn: Binding(
+                            get: { checked.contains(code) },
+                            set: { model.settings.setLanguage(code, enabled: $0, for: speechModel) }))
+                            .disabled(checked == [code])  // the last checked language stays
+                    }
+                } header: {
+                    Text(L.t(.recognitionLanguages, lang))
+                } footer: {
+                    Text(L.t(.recognitionLanguagesHint, lang)).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+
             Section(L.t(.recordingWindowSection, lang)) {
                 Picker(L.t(.recordingWindowLabel, lang), selection: $model.settings.recordingWindow) {
                     Text(L.t(.windowBar, lang)).tag(RecordingWindowStyle.bar)
