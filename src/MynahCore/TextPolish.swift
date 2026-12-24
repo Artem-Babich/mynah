@@ -112,16 +112,28 @@ public enum PolishGuard {
 
         guard !alphabetDrifted(from: inLetters, to: outLetters) else { return nil }
 
-        // Every word of the result must be one that was said (or that word with a typo fixed): a new word is a
-        // rephrasing, an answer or a translation.
-        let heard = Set(words(original))
-        let said = words(result)
+        // The result must be the words that were said, in the same order (a word may get a typo fixed); only
+        // fillers and accidental repeats may be left out. A new word is a rephrasing, an answer or a translation;
+        // a dropped one can invert the meaning («я не приду» → «я приду»).
+        let heard = words(original), said = words(result)
         guard !said.isEmpty else { return nil }
-        let unknown = said.filter { word in
-            !heard.contains(word) && !heard.contains { close($0, word) }
+        var j = 0
+        for (i, word) in heard.enumerated() {
+            if j < said.count, word == said[j] || close(word, said[j]) {
+                j += 1
+            } else if !(fillers.contains(word) || (i > 0 && heard[i - 1] == word)) {
+                return nil
+            }
         }
-        return unknown.isEmpty ? result : nil
+        return j == said.count ? result : nil
     }
+
+    /// Words that may be dropped: hesitation sounds and filler words (en, ru, uk, Serbian/Croatian).
+    static let fillers: Set<String> = [
+        "um", "umm", "uh", "uhm", "er", "erm", "ah", "eh", "hmm", "mm", "like",
+        "э", "ээ", "эээ", "эм", "мм", "ну", "типа", "короче", "вот",
+        "е", "ее", "e", "ee", "ovaj", "pa",
+    ]
 
     private static func letters(_ s: String) -> [Character] { s.lowercased().filter(\.isLetter) }
 
@@ -146,9 +158,13 @@ public enum PolishGuard {
         return false
     }
 
-    /// Same word with an obvious typo or a missing diacritic fixed. Short words (к/в, a/the) must match exactly:
-    /// swapping one changes the meaning.
+    /// Same word with an obvious typo or a missing diacritic fixed. Short words (к/в, a/the) must otherwise match
+    /// exactly: swapping one changes the meaning.
     private static func close(_ a: String, _ b: String) -> Bool {
+        // Only diacritics differ (cu → ću, еще → ещё): the same word at any length.
+        if a.folding(options: .diacriticInsensitive, locale: nil) == b.folding(options: .diacriticInsensitive, locale: nil) {
+            return true
+        }
         let length = max(a.count, b.count)
         guard length > 3 else { return false }
         let limit = length >= 8 ? 2 : 1

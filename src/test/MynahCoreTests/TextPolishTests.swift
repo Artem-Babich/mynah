@@ -183,6 +183,34 @@ struct PolishGuardTests {
                           "Слушай, а ты можешь мне помочь с презентацией в понедельник?"))
     }
 
+    @Test("adding a missing diacritic is a typo fix even in short words (cu → ću, еще → ещё)")
+    func shortDiacritics() {
+        #expect(accepted("ja cu doci posle posla", "Ja ću doći posle posla."))
+        #expect(accepted("я еще все не сделал", "Я ещё всё не сделал."))
+    }
+
+    @Test("dropping a word that is not a filler or a repeat is rejected: «я не приду» → «Я приду.» inverts the meaning")
+    func droppedWord() {
+        #expect(!accepted("я не приду завтра на работу", "Я приду завтра на работу."))
+        #expect(!accepted("i do not want to go there today", "I want to go there today."))
+    }
+
+    @Test("a word added at the end is rejected")
+    func addedAtEnd() {
+        #expect(!accepted("мы задеплоили новую версию на стейджинг", "Мы задеплоили новую версию на стейджинг вчера."))
+    }
+
+    @Test("reordering the words is rejected (is it raining → It is raining.)")
+    func reordered() {
+        #expect(!accepted("is it raining outside now", "It is raining outside now."))
+    }
+
+    @Test("dropping fillers and accidental repeats is accepted")
+    func fillersAndRepeats() {
+        #expect(accepted("ну типа мне нужно э купить молоко хлеб и и яйца", "Мне нужно купить молоко, хлеб и яйца."))
+        #expect(accepted("uh can you you send me the the report um by tomorrow", "Can you send me the report by tomorrow?"))
+    }
+
     @Test("an empty or whitespace-only result is rejected")
     func empty() {
         #expect(!accepted("hello there", ""))

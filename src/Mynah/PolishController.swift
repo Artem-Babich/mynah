@@ -60,9 +60,11 @@ final class PolishController {
         return false
     }
 
-    /// Ignores progress of a load that was superseded by a newer switch change.
+    /// Ignores progress of a load that was superseded by a newer switch change, and late progress after `.ready`
+    /// (progress hops to the main actor in its own task, so it may arrive after the load finished).
     private func update(_ next: PolishState, _ generation: Int) {
         guard generation == self.generation else { return }
+        if state == .ready, next != .ready { return }
         state = next
     }
 

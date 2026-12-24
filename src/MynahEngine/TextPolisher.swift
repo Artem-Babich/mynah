@@ -50,11 +50,18 @@ public actor TextPolisher {
         if !isInstalled {
             let staging = directory.appendingPathComponent(file.name + ".download")
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            try await FileDownloader.download(file.url, to: staging) { written in
-                progress?(min(1, Double(written) / Double(file.compressedBytes)))
+            let percent = PercentGate()
+            do {
+                try await FileDownloader.download(file.url, to: staging) { written in
+                    let p = min(1, Double(written) / Double(file.compressedBytes))
+                    if percent.changed(p) { progress?(p) }  // URLSession reports every few KB
+                }
+                try Task.checkCancellation()
+            } catch {
+                try? FileManager.default.removeItem(at: staging)  // nothing half-downloaded is kept
+                throw error
             }
-            try Task.checkCancellation()
-            try ModelInstaller.installFile(at: staging, as: file, into: directory)
+            try ModelInstaller.installFile(at: staging, as: file, into: directory)  // deletes the staging file
         }
         progress?(1)
         try Task.checkCancellation()
@@ -65,9 +72,8 @@ public actor TextPolisher {
         Self.backend
         var modelParams = llama_model_default_params()
         modelParams.n_gpu_layers = 999
+        // The file passed its checksum when installed; a failure here is memory or GPU, so it is kept.
         guard let model = llama_model_load_from_file(path, modelParams) else {
-            // A damaged file on disk: delete it so the next attempt downloads it again.
-            try? FileManager.default.removeItem(atPath: path)
             throw PolishError.load("cannot load \(PolishModel.file.name)")
         }
         var contextParams = llama_context_default_params()
@@ -181,4 +187,18 @@ public actor TextPolisher {
     public func unload() {}
     public func polish(_ text: String) throws -> String? { nil }
     #endif
+}
+
+/// Lets progress through only when the whole percent changes.
+private final class PercentGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var last = -1
+    func changed(_ fraction: Double) -> Bool {
+        let percent = Int(fraction * 100)
+        return lock.withLock {
+            guard percent != last else { return false }
+            last = percent
+            return true
+        }
+    }
 }

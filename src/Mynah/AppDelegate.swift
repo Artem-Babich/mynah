@@ -380,31 +380,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             status = .error(.transcription, error.localizedDescription)
             return
         }
-        guard let cleaned = TranscriptCleaner.clean(raw) else {
+        guard let cleaned = TranscriptCleaner.clean(raw),
+              let recognized = TranscriptCleaner.clean(VocabularyReplacer.apply(cleaned, settings.replacements))
+        else {
             overlay.hide()
             status = .ready
             return
         }
-        // R58: only the final text, right before pasting; on any problem the recognized text is pasted.
+        // R58: only the final text, right before pasting, after vocabulary replacements (so the model sees the
+        // user's terms and the guard keeps them); while the model is not ready the recognized text is pasted at once.
         let polisher = polish.polisher
         let t1 = Date()
-        let polished = await PolishStep.run(cleaned, enabled: settings.textPolish && PolishSupport.isSupportedHere) {
+        if settings.textPolish, polish.state != .ready { Log.info("polish skipped: model \(polish.state)") }
+        let polished = await PolishStep.run(recognized, enabled: settings.textPolish && polish.state == .ready) {
             try await polisher.polish($0)
         }
         if polished.outcome != .off {
             Log.info(String(format: "polish %@ in %.2fs", polished.outcome.rawValue, Date().timeIntervalSince(t1)))
         }
         overlay.hide()
-        guard let text = TranscriptCleaner.clean(VocabularyReplacer.apply(polished.text, settings.replacements)) else {
-            status = .ready
-            return
-        }
+        let text = polished.text
         let pasted = Paster.paste(text, pressReturn: send)
         if !pasted { Log.info("no accessibility — text left on clipboard") }
         historyModel.add(HistoryEntry(
             date: Date(), text: text, audioDuration: duration,
             appBundleID: targetApp?.bundleIdentifier, appName: targetApp?.localizedName,
-            unpolishedText: polished.outcome == .polished && polished.text != cleaned ? cleaned : nil))
+            unpolishedText: polished.outcome == .polished && text != recognized ? recognized : nil))
         status = pasted ? .ready : .error(.accessibility, "")
     }
 

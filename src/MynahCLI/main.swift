@@ -48,6 +48,9 @@ if command == "polish" {
         let t1 = Date()
         let result = await PolishStep.run(line, enabled: true) { text in try await polisher.polish(text) }
         print(String(format: "%.2fs %@ | %@ -> %@", Date().timeIntervalSince(t1), result.outcome.rawValue, line, result.text))
+        if result.outcome == .rejected, let raw = try? await polisher.polish(line) {
+            print("      model said: \(raw)")  // greedy decoding: the same text the guard rejected
+        }
     }
     await polisher.unload()  // llama.cpp's Metal backend asserts at exit if a model is still loaded
     exit(0)
