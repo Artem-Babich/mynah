@@ -29,6 +29,26 @@ public enum ModelInstaller {
         try content.write(to: directory.appendingPathComponent(file.name), options: .atomic)
     }
 
+    public static func isInstalled(_ file: ModelFile, in directory: URL) -> Bool {
+        FileManager.default.fileExists(atPath: directory.appendingPathComponent(file.name).path)
+    }
+
+    /// Large uncompressed files (the polish model, R58): verifies the downloaded file against `file.sha256`
+    /// while reading it in chunks, then moves it into place. The download is deleted either way.
+    public static func installFile(at downloaded: URL, as file: ModelFile, into directory: URL) throws {
+        defer { try? FileManager.default.removeItem(at: downloaded) }
+        let handle = try FileHandle(forReadingFrom: downloaded)
+        defer { try? handle.close() }
+        var hash = SHA256()
+        while let chunk = try handle.read(upToCount: 8 << 20), !chunk.isEmpty { hash.update(data: chunk) }
+        let hex = hash.finalize().map { String(format: "%02x", $0) }.joined()
+        guard hex == file.sha256.lowercased() else { throw InstallError.checksumMismatch }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let target = directory.appendingPathComponent(file.name)
+        try? FileManager.default.removeItem(at: target)
+        try FileManager.default.moveItem(at: downloaded, to: target)
+    }
+
     /// Single-member gzip (RFC 1952) → raw bytes. Foundation's `.zlib` decoder reads the raw DEFLATE body.
     static func gunzip(_ data: Data) throws -> Data {
         let b = [UInt8](data)
