@@ -159,21 +159,34 @@ private func withOptionalCString<R>(_ string: String?, _ body: (UnsafePointer<CC
     return string.withCString { body($0) }
 }
 
-/// URLSession download with byte progress; returns the whole file (model files are tens of MB).
+/// URLSession download with byte progress. `fetch` returns small files (tinyasr: tens of MB) as Data;
+/// `download` moves large ones (the polish model, R58) to a path without reading them into memory.
 final class FileDownloader: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
-    private var continuation: CheckedContinuation<Data, Error>?
+    private var continuation: CheckedContinuation<Void, Error>?
     private let onProgress: @Sendable (Int64) -> Void
+    private let destination: URL
     private let lock = NSLock()
 
-    private init(onProgress: @escaping @Sendable (Int64) -> Void) { self.onProgress = onProgress }
+    private init(destination: URL, onProgress: @escaping @Sendable (Int64) -> Void) {
+        self.destination = destination
+        self.onProgress = onProgress
+    }
 
     static func fetch(_ url: URL, progress: @escaping @Sendable (Int64) -> Void) async throws -> Data {
-        let downloader = FileDownloader(onProgress: progress)
+        let temporary = FileManager.default.temporaryDirectory.appendingPathComponent("mynah-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: temporary) }
+        try await download(url, to: temporary, progress: progress)
+        return try Data(contentsOf: temporary)
+    }
+
+    /// Replaces whatever is at `destination` once the download is complete; nothing is written on failure or cancel.
+    static func download(_ url: URL, to destination: URL, progress: @escaping @Sendable (Int64) -> Void) async throws {
+        let downloader = FileDownloader(destination: destination, onProgress: progress)
         let session = URLSession(configuration: .ephemeral, delegate: downloader, delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
         let task = session.downloadTask(with: url)
-        return try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { continuation in
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
                 downloader.lock.withLock { downloader.continuation = continuation }
                 task.resume()
                 if Task.isCancelled { task.cancel() }  // cancelled before the handler could see the task run
@@ -183,8 +196,8 @@ final class FileDownloader: NSObject, URLSessionDownloadDelegate, @unchecked Sen
         }
     }
 
-    private func finish(_ result: Result<Data, Error>) {
-        let c = lock.withLock { () -> CheckedContinuation<Data, Error>? in
+    private func finish(_ result: Result<Void, Error>) {
+        let c = lock.withLock { () -> CheckedContinuation<Void, Error>? in
             defer { continuation = nil }
             return continuation
         }
@@ -202,7 +215,10 @@ final class FileDownloader: NSObject, URLSessionDownloadDelegate, @unchecked Sen
             return
         }
         // The temporary file is deleted when this method returns.
-        finish(Result { try Data(contentsOf: location) })
+        finish(Result {
+            try? FileManager.default.removeItem(at: destination)
+            try FileManager.default.moveItem(at: location, to: destination)
+        })
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {

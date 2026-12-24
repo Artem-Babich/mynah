@@ -6,6 +6,12 @@ Speech models, picked from the menu bar or Settings → General:
 - **tinyasr** `en-ru-uk` (English, Russian, Ukrainian) and `bg-sr-hr-bs-sl-mk` (Bulgarian, Serbian, Croatian, Bosnian, Slovenian, Macedonian) via [tinyasr](https://github.com/dkaraush/tinyasr) — small (~35 MB) models with their own live preview.
   Settings → General → **Recognition languages** limits a tinyasr model to the languages you check (e.g. uncheck Ukrainian if Russian comes out as Ukrainian).
 
+**Text polish** (off by default; Settings → General or the menu bar, Apple Silicon only): right before pasting, a local
+language model adds punctuation and capitals and removes fillers (um, uh, э, ну) and repeated words — without
+rephrasing or translating, in the language and alphabet you spoke. It runs on this Mac via [llama.cpp](https://github.com/ggml-org/llama.cpp);
+the model, [Qwen3-4B-Instruct-2507](https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507) (Apache-2.0, 4-bit GGUF, 2.5 GB),
+is downloaded once when you turn it on. If it is not ready, slow (over 5 s) or its result looks wrong, the text is pasted as recognized.
+
 ## Install
 Requires **macOS 14 Sonoma** or later. Universal app: Apple Silicon and Intel (on Intel speech recognition runs without the Neural Engine and is slower).
 
@@ -33,10 +39,11 @@ brew install --cask mynah
 scripts/build-app.sh          # → build/Mynah.app (signed with your Apple Development identity)
 open build/Mynah.app
 ```
-Build needs Xcode, `cmake` (`brew install cmake`) for the vendored media helper, and a Rust toolchain for the vendored
+Build needs Xcode, `cmake` and `ninja` (`brew install cmake ninja`) for the vendored media helper and llama.cpp, and a Rust toolchain for the vendored
 tinyasr ([rustup](https://rustup.rs), then `rustup target add aarch64-apple-darwin x86_64-apple-darwin`).
 Parakeet is cached in `~/Library/Application Support/FluidAudio/Models/parakeet-tdt-0.6b-v3`,
-tinyasr models in `~/Library/Application Support/Mynah/Models/tinyasr`.
+tinyasr models in `~/Library/Application Support/Mynah/Models/tinyasr`, the text polish model in `…/Mynah/Models/polish`.
+`scripts/build-llama.sh` (called by `build-app.sh`) downloads a pinned llama.cpp source release and builds it with `cmake` + `ninja`.
 
 ## Use
 Menu bar → **Speech model**: Parakeet v3 / tinyasr models (the choice is remembered).
@@ -51,10 +58,12 @@ Menu bar → **Settings…** (⌘,): speech model and its recognition languages 
 ## Dev
 ```bash
 scripts/build-tinyasr.sh                                       # once: .build/tinyasr/libtinyasr.a (needed to link)
+scripts/build-llama.sh                                         # once: .build/llama/libllama.dylib (text polish, needed to link)
 swift test --disable-sandbox                                   # specs in src/test
 swift build --disable-sandbox -c release --product mynah-cli
 .build/release/mynah-cli transcribe some.wav              # smoke test without UI
 .build/release/mynah-cli --model tinyasr-en-ru-uk transcribe some.wav   # same with a tinyasr model
+.build/release/mynah-cli polish "ну э я думаю что мы мы можем"        # text polish of each line, with timings
 ```
 Requirements: `docs/requirements.md`. Log: `~/Library/Logs/Mynah/Mynah.log`.
 
@@ -85,3 +94,5 @@ Third-party:
 - [Parakeet TDT 0.6b v3](https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml) model — CC-BY-4.0 (NVIDIA; CoreML conversion by FluidInference).
 - [mediaremote-adapter](https://github.com/ejbills/mediaremote-adapter) — BSD-3-Clause, vendored in `vendor/mediaremote-adapter`.
 - [Sparkle](https://sparkle-project.org) — self-update framework, MIT (bundled in `Mynah.app/Contents/Frameworks`).
+- [llama.cpp](https://github.com/ggml-org/llama.cpp) — inference library for text polish, MIT (built from source, bundled as `Mynah.app/Contents/Frameworks/libllama.dylib`; its license file ships in the app).
+- [Qwen3-4B-Instruct-2507](https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507) model by the Qwen team, Apache-2.0 — downloaded on demand (GGUF Q4_K_M conversion by [unsloth](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF)), not bundled.

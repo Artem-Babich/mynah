@@ -16,6 +16,7 @@ SIGN_ID="${SIGN_ID:--}"
 # One build per arch + lipo: `--arch arm64 --arch x86_64` switches SwiftPM to the Xcode build system,
 # which sandboxes the compiler and fails inside an already sandboxed shell.
 scripts/build-tinyasr.sh  # speech engine library (Rust) linked into the app
+scripts/build-llama.sh    # text polish engine (llama.cpp, R58): arm64 dylib, the x86_64 slice does not use it
 for arch in arm64 x86_64; do
   swift build -c release --product Mynah --arch "$arch" ${SWIFTPM_FLAGS:---disable-sandbox}
 done
@@ -57,6 +58,11 @@ codesign --force --options runtime $TIMESTAMP --sign "$SIGN_ID" --preserve-metad
 codesign --force --options runtime $TIMESTAMP --sign "$SIGN_ID" "$FW/Versions/B/Autoupdate"
 codesign --force --options runtime $TIMESTAMP --sign "$SIGN_ID" "$FW/Versions/B/Updater.app"
 codesign --force --options runtime $TIMESTAMP --sign "$SIGN_ID" "$FW"
+
+# llama.cpp (R58, MIT): loaded by the arm64 slice via the same @executable_path/../Frameworks rpath.
+cp .build/llama/libllama.dylib "$APP/Contents/Frameworks/libllama.dylib"
+cp .build/llama/LICENSE "$APP/Contents/Resources/llama.cpp-LICENSE"
+codesign --force --options runtime $TIMESTAMP --sign "$SIGN_ID" "$APP/Contents/Frameworks/libllama.dylib"
 
 codesign --force --options runtime $TIMESTAMP --entitlements resources/Mynah.entitlements \
   --sign "$SIGN_ID" "$APP"

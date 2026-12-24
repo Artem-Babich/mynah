@@ -55,6 +55,8 @@ public enum L {
         case speechModel, modelParakeet, modelTinyEnRuUk, modelTinyBgSrHrBsSlMk
         case errDownloadChecksum, errDownloadArchive, modelChoice
         case recognitionLanguages, recognitionLanguagesHint
+        // text polish (R58)
+        case textPolish, textPolishHint, polishDownloading, polishLoading, polishFailed, polishUnsupported, polishCancelDownload
         // durations
         case durationUnderMinute, durationMinutes, durationHours, durationHoursMinutes
         // welcome checklist
@@ -163,6 +165,13 @@ public enum L {
         .modelChoice: "%@ · ~%d MB",
         .recognitionLanguages: "Recognition languages",
         .recognitionLanguagesHint: "Mynah recognizes speech only in the checked languages. At least one stays checked.",
+        .textPolish: "Text polish",
+        .textPolishHint: "Before pasting, a local model adds punctuation and capitals and removes fillers (um, uh) and repeated words. It does not rephrase or translate; the text stays on this Mac. Downloads a %d MB model once. If the model is not ready or slow, the text is pasted as recognized.",
+        .polishDownloading: "Downloading model… %d%%",
+        .polishLoading: "Loading model…",
+        .polishFailed: "Model error: %@",
+        .polishUnsupported: "Needs a Mac with Apple Silicon",
+        .polishCancelDownload: "Cancel download",
         .durationUnderMinute: "< 1 min",
         .durationMinutes: "%d min",
         .durationHours: "%d h",
@@ -298,6 +307,13 @@ public enum L {
         .modelChoice: "%@ · ~%d МБ",
         .recognitionLanguages: "Языки распознавания",
         .recognitionLanguagesHint: "Mynah распознаёт речь только на отмеченных языках. Хотя бы один остаётся отмеченным.",
+        .textPolish: "Полировка текста",
+        .textPolishHint: "Перед вставкой локальная модель расставляет знаки препинания и заглавные буквы, убирает слова-паразиты (э, ну) и повторы. Не перефразирует и не переводит; текст не покидает этот Mac. Один раз скачивает модель на %d МБ. Если модель не готова или медлит, вставляется распознанный текст.",
+        .polishDownloading: "Загрузка модели… %d%%",
+        .polishLoading: "Загрузка модели…",
+        .polishFailed: "Ошибка модели: %@",
+        .polishUnsupported: "Нужен Mac с Apple Silicon",
+        .polishCancelDownload: "Отменить загрузку",
         .durationUnderMinute: "< 1 мин",
         .durationMinutes: "%d мин",
         .durationHours: "%d ч",

@@ -365,6 +365,24 @@ private struct GeneralPage: View {
                 }
             }
 
+            // R58: off by default; turning it on downloads the model, turning it off cancels the download.
+            Section {
+                Toggle(L.t(.textPolish, lang), isOn: $model.settings.textPolish)
+                    .disabled(model.polishState == .unsupported)
+                if case .downloading(let p) = model.polishState {
+                    HStack {
+                        ProgressView(value: p)
+                        Button(L.t(.polishCancelDownload, lang)) { model.settings.textPolish = false }
+                    }
+                }
+                if let detail = model.polishState.detail(lang) {
+                    Text(detail).font(.caption)
+                        .foregroundStyle(model.polishState.isFailure ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                }
+            } footer: {
+                Text(L.f(.textPolishHint, lang, PolishModel.downloadMB)).font(.caption).foregroundStyle(.secondary)
+            }
+
             Section(L.t(.recordingWindowSection, lang)) {
                 Picker(L.t(.recordingWindowLabel, lang), selection: $model.settings.recordingWindow) {
                     Text(L.t(.windowBar, lang)).tag(RecordingWindowStyle.bar)

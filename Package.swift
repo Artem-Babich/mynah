@@ -25,16 +25,25 @@ let package = Package(
             name: "CTinyASR",
             path: "src/CTinyASR"
         ),
-        // Speech engines shared by app and CLI: Parakeet TDT v3 (FluidAudio) and tinyasr.
+        // llama.cpp C API (MIT) for text polish (R58); libllama.dylib comes from scripts/build-llama.sh, arm64 only.
+        .systemLibrary(
+            name: "CLlama",
+            path: "src/CLlama"
+        ),
+        // Speech engines shared by app and CLI: Parakeet TDT v3 (FluidAudio) and tinyasr; the text polisher (llama.cpp).
         .target(
             name: "MynahEngine",
             dependencies: [
                 "MynahCore",
                 "CTinyASR",
+                "CLlama",
                 .product(name: "FluidAudio", package: "FluidAudio"),
             ],
             path: "src/MynahEngine",
-            linkerSettings: [.unsafeFlags(["-L", Context.packageDirectory + "/.build/tinyasr"])]
+            linkerSettings: [.unsafeFlags([
+                "-L", Context.packageDirectory + "/.build/tinyasr",
+                "-L", Context.packageDirectory + "/.build/llama",
+            ])]
         ),
         // Menu-bar app: hotkey, recording, transcription, paste.
         .executableTarget(
@@ -51,7 +60,9 @@ let package = Package(
         .executableTarget(
             name: "MynahCLI",
             dependencies: ["MynahCore", "MynahEngine"],
-            path: "src/MynahCLI"
+            path: "src/MynahCLI",
+            // libllama.dylib (text polish) is used straight from the build folder by the dev CLI.
+            linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", Context.packageDirectory + "/.build/llama"])]
         ),
         .testTarget(
             name: "MynahCoreTests",

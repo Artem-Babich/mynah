@@ -35,6 +35,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let loads = ModelLoadQueue()
     private let policy = RecordingPolicy(minimumDuration: 0.3)
     private let settingsModel = SettingsModel()
+    private lazy var polish = PolishController { [weak self] state in self?.settingsModel.polishState = state }
     private let historyModel = HistoryModel()
     private lazy var settingsWindow = SettingsWindowController(settings: settingsModel, history: historyModel)
     private lazy var welcomeWindow = WelcomeWindowController(settings: settingsModel) { [weak self] in
@@ -119,6 +120,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self.engine.setLanguages(settings.languages(for: self.activeModel))
             }
             .store(in: &cancellables)
+        // Text polish (R58): the switch downloads/loads or cancels/unloads the model.
+        settingsModel.$settings
+            .map(\.textPolish)
+            .removeDuplicates()
+            .sink { [weak self] enabled in
+                DispatchQueue.main.async { self?.polish.apply(enabled: enabled) }
+            }
+            .store(in: &cancellables)
         settingsModel.$isCapturingShortcut
             .dropFirst()
             .sink { [weak self] capturing in
@@ -139,6 +148,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         engine = SpeechEngines.make(activeModel, support: AppPaths.support)
         engine.setLanguages(settings.languages(for: activeModel))
         startLoading()
+    }
+
+    /// Quit waits for the polish model to be freed (llama.cpp's Metal backend asserts at exit otherwise).
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        Task {
+            await polish.shutdown()
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
     }
 
     private func startLoading() {
@@ -351,30 +369,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func transcribe(_ samples: [Float], duration: TimeInterval, send: Bool, targetApp: NSRunningApplication?) async {
+        let raw: String
         do {
             let t0 = Date()
-            let raw = try await engine.transcribe(samples: samples)
-            let elapsed = Date().timeIntervalSince(t0)
-            await MainActor.run {
-                Log.info(String(format: "transcribed %.2fs audio in %.2fs, %d chars", duration, elapsed, raw.count))
-                overlay.hide()
-                guard let cleaned = TranscriptCleaner.clean(raw),
-                      let text = TranscriptCleaner.clean(VocabularyReplacer.apply(cleaned, settings.replacements))
-                else {
-                    status = .ready
-                    return
-                }
-                let pasted = Paster.paste(text, pressReturn: send)
-                if !pasted { Log.info("no accessibility — text left on clipboard") }
-                historyModel.add(HistoryEntry(
-                    date: Date(), text: text, audioDuration: duration,
-                    appBundleID: targetApp?.bundleIdentifier, appName: targetApp?.localizedName))
-                status = pasted ? .ready : .error(.accessibility, "")
-            }
+            raw = try await engine.transcribe(samples: samples)
+            Log.info(String(format: "transcribed %.2fs audio in %.2fs, %d chars", duration, Date().timeIntervalSince(t0), raw.count))
         } catch {
             Log.info("transcription failed: \(error)")
-            await MainActor.run { overlay.hide(); status = .error(.transcription, error.localizedDescription) }
+            overlay.hide()
+            status = .error(.transcription, error.localizedDescription)
+            return
         }
+        guard let cleaned = TranscriptCleaner.clean(raw),
+              let recognized = TranscriptCleaner.clean(VocabularyReplacer.apply(cleaned, settings.replacements))
+        else {
+            overlay.hide()
+            status = .ready
+            return
+        }
+        // R58: only the final text, right before pasting, after vocabulary replacements (so the model sees the
+        // user's terms and the guard keeps them); while the model is not ready the recognized text is pasted at once.
+        let polisher = polish.polisher
+        let t1 = Date()
+        if settings.textPolish, polish.state != .ready { Log.info("polish skipped: model \(polish.state)") }
+        let polished = await PolishStep.run(recognized, enabled: settings.textPolish && polish.state == .ready) {
+            try await polisher.polish($0)
+        }
+        if polished.outcome != .off {
+            Log.info(String(format: "polish %@ in %.2fs", polished.outcome.rawValue, Date().timeIntervalSince(t1)))
+        }
+        overlay.hide()
+        let text = polished.text
+        let pasted = Paster.paste(text, pressReturn: send)
+        if !pasted { Log.info("no accessibility — text left on clipboard") }
+        historyModel.add(HistoryEntry(
+            date: Date(), text: text, audioDuration: duration,
+            appBundleID: targetApp?.bundleIdentifier, appName: targetApp?.localizedName,
+            unpolishedText: polished.outcome == .polished && text != recognized ? recognized : nil))
+        status = pasted ? .ready : .error(.accessibility, "")
     }
 
     // MARK: menu bar UI
@@ -440,6 +472,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         menu.addItem(.separator())
         menu.addItem(modelMenuItem())
+        menu.addItem(polishMenuItem())
         addItem(menu, L.t(.menuSettings), #selector(openSettings), key: ",")
         addItem(menu, L.t(.menuHowToUse), #selector(openWelcome))
         addItem(menu, L.t(.menuOpenHistory), #selector(openHistory))
@@ -474,6 +507,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         item.submenu = submenu
         return item
+    }
+
+    /// «Text polish» (R58): checked when on; shows download progress or why it is unavailable.
+    private func polishMenuItem() -> NSMenuItem {
+        let state = settingsModel.polishState
+        let title = [L.t(.textPolish), state.detail(L.current)].compactMap { $0 }.joined(separator: " — ")
+        // No action = greyed out (the menu enables every item whose target handles its action).
+        let item = NSMenuItem(title: title, action: state == .unsupported ? nil : #selector(togglePolish), keyEquivalent: "")
+        item.target = self
+        item.state = settings.textPolish ? .on : .off
+        return item
+    }
+
+    @objc private func togglePolish() {
+        settingsModel.settings.textPolish.toggle()  // saved; the settings observer loads or unloads the model
     }
 
     @objc private func selectModel(_ sender: NSMenuItem) {

@@ -9,10 +9,12 @@ public struct HistoryEntry: Codable, Equatable, Sendable, Identifiable {
     /// Frontmost app the text was pasted into (absent in history from older versions).
     public var appBundleID: String?
     public var appName: String?
+    /// The recognized text before text polish changed it (R58); nil when it was pasted as recognized.
+    public var unpolishedText: String?
 
     public init(
         id: UUID = UUID(), date: Date, text: String, audioDuration: TimeInterval,
-        appBundleID: String? = nil, appName: String? = nil
+        appBundleID: String? = nil, appName: String? = nil, unpolishedText: String? = nil
     ) {
         self.id = id
         self.date = date
@@ -20,6 +22,7 @@ public struct HistoryEntry: Codable, Equatable, Sendable, Identifiable {
         self.audioDuration = audioDuration
         self.appBundleID = appBundleID
         self.appName = appName
+        self.unpolishedText = unpolishedText
     }
 }
 
