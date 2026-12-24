@@ -39,7 +39,7 @@ brew install --cask mynah
 scripts/build-app.sh          # → build/Mynah.app (signed with your Apple Development identity)
 open build/Mynah.app
 ```
-Build needs Xcode, `cmake` (`brew install cmake`) for the vendored media helper, and a Rust toolchain for the vendored
+Build needs Xcode, `cmake` and `ninja` (`brew install cmake ninja`) for the vendored media helper and llama.cpp, and a Rust toolchain for the vendored
 tinyasr ([rustup](https://rustup.rs), then `rustup target add aarch64-apple-darwin x86_64-apple-darwin`).
 Parakeet is cached in `~/Library/Application Support/FluidAudio/Models/parakeet-tdt-0.6b-v3`,
 tinyasr models in `~/Library/Application Support/Mynah/Models/tinyasr`, the text polish model in `…/Mynah/Models/polish`.
