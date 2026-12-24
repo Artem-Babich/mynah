@@ -7,10 +7,12 @@ import MynahEngine
 // mynah-cli [--model <id>] download            — fetch the model (Parakeet v3 by default) into its cache
 // mynah-cli [--model <id>] transcribe <file>   — transcribe an audio file and print the text
 // mynah-cli [--model <id>] live <file>         — stream a file at real-time speed, print live updates
+// mynah-cli polish [text…]                    — text polish (R58): download/load the model, polish each line
+//                                               (arguments, or stdin lines), print the pasted text and timings
 // <id>: parakeet-tdt-0.6b-v3 | tinyasr-en-ru-uk | tinyasr-bg-sr-hr-bs-sl-mk (tinyasr files: same folder as the app)
 
 let usage = "usage: mynah-cli [--model <\(SpeechModel.allCases.map(\.rawValue).joined(separator: "|"))>] "
-    + "download | transcribe <audio-file> | live <audio-file>"
+    + "download | transcribe <audio-file> | live <audio-file> | polish [text]"
 var args = Array(CommandLine.arguments.dropFirst())
 var model = SpeechModel.default
 if let i = args.firstIndex(of: "--model") {
@@ -28,6 +30,28 @@ guard let command = args.first else {
 
 let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
     .appendingPathComponent("Mynah", isDirectory: true)
+
+if command == "polish" {
+    let polisher = TextPolisher(directory: PolishModel.directory(support: support))
+    do {
+        let t0 = Date()
+        try await polisher.prepare { p in
+            FileHandle.standardError.write(Data(String(format: "\rdownload %.0f%%", p * 100).utf8))
+        }
+        FileHandle.standardError.write(Data(String(format: "\npolish model ready in %.2fs\n", Date().timeIntervalSince(t0)).utf8))
+    } catch {
+        FileHandle.standardError.write(Data("error: \(error.localizedDescription)\n".utf8))
+        exit(1)
+    }
+    let lines = args.count > 1 ? [args.dropFirst().joined(separator: " ")] : Array(AnyIterator { readLine() })
+    for line in lines where !line.isEmpty {
+        let t1 = Date()
+        let result = await PolishStep.run(line, enabled: true) { text in try await polisher.polish(text) }
+        print(String(format: "%.2fs %@ | %@ -> %@", Date().timeIntervalSince(t1), result.outcome.rawValue, line, result.text))
+    }
+    await polisher.unload()  // llama.cpp's Metal backend asserts at exit if a model is still loaded
+    exit(0)
+}
 let engine = SpeechEngines.make(model, support: support)
 do {
     let t0 = Date()

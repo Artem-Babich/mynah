@@ -21,6 +21,8 @@ final class SettingsModel: ObservableObject {
     }
     /// True while the Shortcuts page is capturing a key combo: global hotkeys are paused.
     @Published var isCapturingShortcut = false
+    /// What the «Text polish» switch shows (R58); set by PolishController.
+    @Published var polishState: PolishState = .off
 
     private let store: SettingsStore
 

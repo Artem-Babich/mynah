@@ -112,15 +112,15 @@ public enum PolishGuard {
 
         guard !alphabetDrifted(from: inLetters, to: outLetters) else { return nil }
 
-        // Every word of the result must be one that was said (or that word with a typo fixed).
+        // Every word of the result must be one that was said (or that word with a typo fixed): a new word is a
+        // rephrasing, an answer or a translation.
         let heard = Set(words(original))
         let said = words(result)
         guard !said.isEmpty else { return nil }
         let unknown = said.filter { word in
             !heard.contains(word) && !heard.contains { close($0, word) }
         }
-        let allowed = said.count <= 3 ? 0 : said.count / 10
-        return unknown.count <= allowed ? result : nil
+        return unknown.isEmpty ? result : nil
     }
 
     private static func letters(_ s: String) -> [Character] { s.lowercased().filter(\.isLetter) }
@@ -146,24 +146,30 @@ public enum PolishGuard {
         return false
     }
 
-    /// Same word with an obvious typo or a missing diacritic fixed.
+    /// Same word with an obvious typo or a missing diacritic fixed. Short words (к/в, a/the) must match exactly:
+    /// swapping one changes the meaning.
     private static func close(_ a: String, _ b: String) -> Bool {
-        let limit = max(a.count, b.count) >= 5 ? 2 : 1
+        let length = max(a.count, b.count)
+        guard length > 3 else { return false }
+        let limit = length >= 8 ? 2 : 1
         guard abs(a.count - b.count) <= limit else { return false }
         return editDistance(Array(a), Array(b), limit: limit) <= limit
     }
 
+    /// Optimal string alignment distance (a swap of two neighbouring letters counts as one typo), capped at `limit + 1`.
     private static func editDistance(_ a: [Character], _ b: [Character], limit: Int) -> Int {
-        var previous = Array(0...b.count)
-        for i in 1...max(1, a.count) where !a.isEmpty {
-            var row = [i] + Array(repeating: 0, count: b.count)
-            for j in stride(from: 1, through: b.count, by: 1) {
-                row[j] = min(previous[j] + 1, row[j - 1] + 1, previous[j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1))
+        guard !a.isEmpty, !b.isEmpty else { return max(a.count, b.count) }
+        var d = [[Int]](repeating: [Int](repeating: 0, count: b.count + 1), count: a.count + 1)
+        for i in 0...a.count { d[i][0] = i }
+        for j in 0...b.count { d[0][j] = j }
+        for i in 1...a.count {
+            for j in 1...b.count {
+                d[i][j] = min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1))
+                if i > 1, j > 1, a[i - 1] == b[j - 2], a[i - 2] == b[j - 1] { d[i][j] = min(d[i][j], d[i - 2][j - 2] + 1) }
             }
-            if row.min()! > limit { return limit + 1 }
-            previous = row
+            if d[i].min()! > limit { return limit + 1 }
         }
-        return a.isEmpty ? b.count : previous[b.count]
+        return d[a.count][b.count]
     }
 }
 

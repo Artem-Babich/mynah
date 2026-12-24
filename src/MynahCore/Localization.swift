@@ -56,7 +56,7 @@ public enum L {
         case errDownloadChecksum, errDownloadArchive, modelChoice
         case recognitionLanguages, recognitionLanguagesHint
         // text polish (R58)
-        case textPolish, textPolishHint, polishDownloading, polishLoading, polishFailed, polishUnsupported
+        case textPolish, textPolishHint, polishDownloading, polishLoading, polishFailed, polishUnsupported, polishCancelDownload
         // durations
         case durationUnderMinute, durationMinutes, durationHours, durationHoursMinutes
         // welcome checklist
@@ -171,6 +171,7 @@ public enum L {
         .polishLoading: "Loading model…",
         .polishFailed: "Model error: %@",
         .polishUnsupported: "Needs a Mac with Apple Silicon",
+        .polishCancelDownload: "Cancel download",
         .durationUnderMinute: "< 1 min",
         .durationMinutes: "%d min",
         .durationHours: "%d h",
@@ -312,6 +313,7 @@ public enum L {
         .polishLoading: "Загрузка модели…",
         .polishFailed: "Ошибка модели: %@",
         .polishUnsupported: "Нужен Mac с Apple Silicon",
+        .polishCancelDownload: "Отменить загрузку",
         .durationUnderMinute: "< 1 мин",
         .durationMinutes: "%d мин",
         .durationHours: "%d ч",

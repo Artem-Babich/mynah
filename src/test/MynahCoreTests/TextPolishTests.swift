@@ -174,7 +174,13 @@ struct PolishGuardTests {
         #expect(accepted("the fucntion returns null when the user is not logged in",
                          "The function returns null when the user is not logged in."))
         #expect(accepted("sutra mozemo", "Sutra možemo."))
-        #expect(accepted("ето правда", "Это правда."))
+        #expect(accepted("фунцкия возвращает ноль", "Функция возвращает ноль."))
+    }
+
+    @Test("a changed short word is not a typo fix: «к понедельнику» → «в понедельник» is rejected")
+    func shortWordChanged() {
+        #expect(!accepted("слушай а ты можешь мне помочь с презентацией э к понедельнику",
+                          "Слушай, а ты можешь мне помочь с презентацией в понедельник?"))
     }
 
     @Test("an empty or whitespace-only result is rejected")

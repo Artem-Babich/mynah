@@ -66,6 +66,7 @@ swift package ${SWIFTPM_FLAGS:---disable-sandbox} resolve >/dev/null  # download
 
 echo "▶ tests"
 scripts/build-tinyasr.sh >/dev/null  # swift test links the tinyasr library
+scripts/build-llama.sh >/dev/null    # … and the llama.cpp library (text polish)
 swift test ${SWIFTPM_FLAGS:---disable-sandbox} 2>&1 | grep -E "Test run|error:" | tail -3
 
 echo "▶ build $VERSION, signed with: $SIGN_ID"

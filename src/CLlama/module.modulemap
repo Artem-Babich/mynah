@@ -1,0 +1,7 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// llama.cpp C API (MIT) for text polish (R58). libllama.dylib and headers come from scripts/build-llama.sh (Apple Silicon only).
+module CLlama [system] {
+    header "../../.build/llama/include/llama.h"
+    link "llama"
+    export *
+}
