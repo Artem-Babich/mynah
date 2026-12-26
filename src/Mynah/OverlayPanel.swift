@@ -114,7 +114,7 @@ private struct TextHeightKey: PreferenceKey {
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
 
-private struct OverlayView: View {
+struct OverlayView: View {
     @ObservedObject var state: OverlayState
     let onTextHeight: (CGFloat) -> Void
 

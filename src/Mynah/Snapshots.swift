@@ -4,54 +4,145 @@ import AppKit
 import MynahCore
 import SwiftUI
 
-/// Debug builds only: `MYNAH_SNAPSHOTS=<folder> .build/debug/Mynah` renders the Welcome window's step 3, Settings →
-/// General and the permission guide in fixed states to PNGs, offscreen (no window is ever shown), then quits.
+/// Debug builds only: `MYNAH_SNAPSHOTS=<folder> .build/debug/Mynah` renders every screen the user sees — the Welcome
+/// window, each Settings page, the menu-bar menu, the live bar and the permission guide — in fixed states to PNGs,
+/// offscreen (no window is ever shown), then quits.
 @MainActor
 enum Snapshots {
     static func render(to folder: String) {
         let dir = URL(fileURLWithPath: folder, isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let offline = NSError(domain: NSURLErrorDomain, code: NSURLErrorNotConnectedToInternet)
-        let failedEN = PolishState.failed(L.downloadError(offline, .en))
-        let failedRU = PolishState.failed(L.downloadError(offline, .ru))
-        let welcome: [(String, AppLanguage, ModelStatus, PolishState)] = [
-            ("welcome-1-downloading", .en, .ready, .downloading(0.42)),
-            ("welcome-1-downloading", .ru, .ready, .downloading(0.42)),
-            ("welcome-2-ready", .en, .ready, .ready),
-            ("welcome-2-ready", .ru, .ready, .ready),
-            ("welcome-3-error", .en, .ready, failedEN),
-            ("welcome-3-error", .ru, .ready, failedRU),
-            ("welcome-4-waiting-for-speech-model", .en, .loading(0.63), .waiting),
-            ("welcome-5-no-space", .ru, .ready, .noSpace(needed: PolishDownload.requiredFreeBytes, available: 1_800_000_000)),
-            ("welcome-6-skipped", .en, .ready, .off),
+        let failed = { (lang: AppLanguage) in PolishState.failed(L.downloadError(offline, lang)) }
+        let noSpace = PolishState.noSpace(needed: PolishDownload.requiredFreeBytes, available: 1_800_000_000)
+
+        // Welcome: the permission steps, then the downloads.
+        typealias WelcomeCase = (String, PermissionStatus, Bool, Bool, ModelStatus, (AppLanguage) -> PolishState)
+        let welcome: [WelcomeCase] = [
+            ("welcome-0-fresh", .notDetermined, false, false, .loading(0.18), { _ in .waiting }),
+            ("welcome-0b-mic-denied", .denied, false, false, .loading(0.55), { _ in .waiting }),
+            ("welcome-0c-accessibility-waiting", .granted, false, true, .ready, { _ in .downloading(0.07) }),
+            ("welcome-1-downloading", .granted, true, false, .ready, { _ in .downloading(0.42) }),
+            ("welcome-2-ready", .granted, true, false, .ready, { _ in .ready }),
+            ("welcome-3-error", .granted, true, false, .ready, failed),
+            ("welcome-4-waiting-for-speech-model", .granted, true, false, .loading(0.63), { _ in .waiting }),
+            ("welcome-5-no-space", .granted, true, false, .ready, { _ in noSpace }),
+            ("welcome-6-skipped", .granted, true, false, .ready, { _ in .off }),
+            ("welcome-7-intel", .granted, true, false, .ready, { _ in .unsupported }),
+            ("welcome-8-speech-model-failed", .granted, true, false, .failed(L.downloadError(offline, .en)),
+             { _ in .waiting }),
         ]
-        for (name, lang, speech, polish) in welcome {
-            let settings = settingsModel(lang)
-            settings.polishState = polish
-            let model = WelcomeModel()
-            (model.microphone, model.accessibility, model.model) = (.granted, true, speech)
-            write(WelcomeView(model: model, settings: settings, onOpenSettings: {}, onFinish: {}),
-                  size: CGSize(width: 600, height: 780), to: dir.appendingPathComponent("\(name)-\(lang.rawValue).png"))
+        for (name, mic, ax, axRequested, speech, polish) in welcome {
+            for lang in AppLanguage.allCases {
+                let settings = settingsModel(lang)
+                settings.polishState = polish(lang)
+                let model = WelcomeModel()
+                (model.microphone, model.accessibility, model.model, model.accessibilityRequested) = (mic, ax, speech, axRequested)
+                write(WelcomeView(model: model, settings: settings, onOpenSettings: {}, onFinish: {}),
+                      size: CGSize(width: 600, height: 780), to: dir.appendingPathComponent("\(name)-\(lang.rawValue).png"))
+            }
         }
-        for lang in AppLanguage.allCases {
-            let settings = settingsModel(lang)
-            settings.polishState = lang == .en ? failedEN : failedRU
-            write(GeneralPage(model: settings), size: CGSize(width: 560, height: 520),
-                  to: dir.appendingPathComponent("settings-general-error-\(lang.rawValue).png"))
-        }
-        let guides: [(String, GuidePermission, AppLanguage, Bool)] = [
-            ("guide-1-accessibility", .accessibility, .en, false),
-            ("guide-1-accessibility", .accessibility, .ru, false),
-            ("guide-2-microphone", .microphone, .en, false),
-            ("guide-2-microphone", .microphone, .ru, false),
-            ("guide-3-granted", .accessibility, .en, true),
+
+        // Settings: every page; General in each polish state.
+        let history = historyModel()
+        let emptyHistory = historyModel(empty: true)
+        typealias SettingsCase = (String, SettingsPage, Bool, (AppLanguage) -> PolishState, Bool)
+        let pages: [SettingsCase] = [
+            ("settings-1-home", .home, false, { _ in .ready }, true),
+            ("settings-1b-home-empty", .home, true, { _ in .ready }, true),
+            ("settings-2-vocabulary", .vocabulary, false, { _ in .ready }, true),
+            ("settings-2b-vocabulary-empty", .vocabulary, true, { _ in .ready }, true),
+            ("settings-3-shortcuts", .shortcuts, false, { _ in .ready }, true),
+            ("settings-4-sound", .sound, false, { _ in .ready }, true),
+            ("settings-5-general-ready", .general, false, { _ in .ready }, true),
+            ("settings-5b-general-downloading", .general, false, { _ in .downloading(0.42) }, true),
+            ("settings-5c-general-error", .general, false, failed, true),
+            ("settings-5d-general-no-space", .general, false, { _ in noSpace }, true),
+            ("settings-5e-general-off", .general, false, { _ in .off }, false),
+            ("settings-5f-general-intel", .general, false, { _ in .unsupported }, true),
         ]
-        for (name, permission, lang, granted) in guides {
-            let content = GuideContent()
-            (content.permission, content.language, content.granted) = (permission, lang, granted)
-            write(GuideScene(content: content), size: GuideScene.canvas,
-                  to: dir.appendingPathComponent("\(name)-\(lang.rawValue).png"))
+        for (name, page, empty, polish, polishOn) in pages {
+            for lang in AppLanguage.allCases {
+                let settings = settingsModel(lang)
+                settings.polishState = polish(lang)
+                settings.settings.textPolish = polishOn
+                if !empty {
+                    settings.settings.replacements = [Replacement(from: "my nah", to: "Mynah"),
+                                                      Replacement(from: "um", to: "")]
+                }
+                write(SettingsPageView(page: page, settings: settings, history: empty ? emptyHistory : history)
+                        .environment(\.locale, lang.locale),
+                      size: CGSize(width: 620, height: page == .general ? 1040 : 560),
+                      to: dir.appendingPathComponent("\(name)-\(lang.rawValue).png"))
+            }
         }
+
+        // The menu-bar menu: the same items the app shows (StatusMenu), drawn like an NSMenu.
+        typealias MenuCase = (String, Bool, (AppLanguage) -> PolishState, Bool)
+        let menus: [MenuCase] = [
+            ("menu-1-ready", true, { _ in .ready }, true),
+            ("menu-2-polish-downloading", true, { _ in .downloading(0.42) }, true),
+            ("menu-3-polish-error", true, failed, true),
+            ("menu-4-no-accessibility-no-history", false, { _ in .ready }, false),
+        ]
+        for (name, withHistory, polish, trusted) in menus {
+            for lang in AppLanguage.allCases {
+                let keys = L.f(.tapOrHold, lang, HotkeyConfig.dictate.label)
+                let input = StatusMenu.Input(
+                    status: L.f(.ready, lang, keys), recent: withHistory ? history.entries.map(\.text) : [],
+                    polish: polish(lang), polishOn: true, accessibilityTrusted: trusted)
+                write(MenuMock(items: StatusMenu.items(input, lang), lang: lang), size: MenuMock.size,
+                      background: .clear, to: dir.appendingPathComponent("\(name)-\(lang.rawValue).png"))
+            }
+        }
+
+        // The live bar.
+        typealias BarCase = (String, OverlayState.Phase, String, Bool, Bool)
+        let bars: [BarCase] = [
+            ("bar-1-listening", .recording, "", false, false),
+            ("bar-2-live-text", .recording, "Let's meet on Tuesday at ten and go over the release plan", true, true),
+            ("bar-3-transcribing", .transcribing, "", true, false),
+        ]
+        for (name, phase, text, recognizing, polishing) in bars {
+            for lang in AppLanguage.allCases {
+                L.current = lang
+                let state = OverlayState()
+                (state.phase, state.text, state.recognizing, state.polishing, state.level) = (phase, text, recognizing, polishing, 0.6)
+                state.startedAt = Date().addingTimeInterval(-7)
+                write(OverlayView(state: state) { _ in }.background(Color(nsColor: .windowBackgroundColor).opacity(0.92)),
+                      size: CGSize(width: OverlayLayout.width, height: OverlayLayout.minHeight),
+                      to: dir.appendingPathComponent("\(name)-\(lang.rawValue).png"))
+            }
+        }
+        L.current = .en
+
+        let guides: [(String, GuidePermission, Bool)] = [
+            ("guide-1-accessibility", .accessibility, false),
+            ("guide-2-microphone", .microphone, false),
+            ("guide-3-granted", .accessibility, true),
+        ]
+        for (name, permission, granted) in guides {
+            for lang in AppLanguage.allCases {
+                let content = GuideContent()
+                (content.permission, content.language, content.granted) = (permission, lang, granted)
+                write(GuideScene(content: content), size: GuideScene.canvas,
+                      to: dir.appendingPathComponent("\(name)-\(lang.rawValue).png"))
+            }
+        }
+    }
+
+    private static func historyModel(empty: Bool = false) -> HistoryModel {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("mynah-snap-\(UUID().uuidString).json")
+        let model = HistoryModel(store: HistoryStore(fileURL: file))
+        if empty { return model }
+        let now = Date()
+        model.add(HistoryEntry(date: now.addingTimeInterval(-86_400), text: "Can you send me the latest numbers before the call?",
+                               audioDuration: 4, appBundleID: "com.apple.mail", appName: "Mail"))
+        model.add(HistoryEntry(date: now.addingTimeInterval(-3_600), text: "Давай созвонимся завтра в десять и обсудим план релиза.",
+                               audioDuration: 5, appBundleID: "com.apple.Notes", appName: "Notes"))
+        model.add(HistoryEntry(date: now.addingTimeInterval(-120), text: "Let's meet on Tuesday at ten and go over the release plan, then ship it on Friday.",
+                               audioDuration: 6, appBundleID: "com.apple.TextEdit", appName: "TextEdit"))
+        return model
     }
 
     private static func settingsModel(_ lang: AppLanguage) -> SettingsModel {
@@ -62,10 +153,11 @@ enum Snapshots {
     }
 
     /// Opaque white background with a margin, so the picture reads on a dark page too.
-    private static func write(_ view: some View, size: CGSize, to url: URL) {
+    private static func write(_ view: some View, size: CGSize, background: Color = Color(nsColor: .windowBackgroundColor),
+                              to url: URL) {
         let margin: CGFloat = 24
         let framed = view.frame(width: size.width, height: size.height)
-            .background(Color(nsColor: .windowBackgroundColor))
+            .background(background)
             .clipShape(RoundedRectangle(cornerRadius: 10))
             .padding(margin)
             .background(Color.white)
@@ -158,6 +250,56 @@ private struct MockSettingsWindow: View {
             Toggle("", isOn: .constant(on)).toggleStyle(.switch).labelsHidden().controlSize(.small)
         }
         .padding(.horizontal, 10).padding(.vertical, 7)
+    }
+}
+/// The menu-bar menu drawn like an NSMenu (an NSMenu cannot be rendered offscreen): the StatusMenu items the app shows,
+/// menu font, greyed-out info lines, ✓ for a checked item, › for a submenu, ⌘ shortcuts on the right.
+private struct MenuMock: View {
+    static let size = CGSize(width: 380, height: 420)
+    let items: [StatusMenu.Item]
+    let lang: AppLanguage
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(items.indices, id: \.self) { i in row(items[i]) }
+        }
+        .padding(.vertical, 5)
+        .frame(width: 300)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color(white: 0.96)))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.black.opacity(0.12)))
+        .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
+        .frame(width: Self.size.width, height: Self.size.height, alignment: .top)
+        .padding(.top, 6)
+    }
+
+    @ViewBuilder private func row(_ item: StatusMenu.Item) -> some View {
+        switch item {
+        case .separator:
+            Divider().padding(.horizontal, 10).padding(.vertical, 5)
+        case .info(let text):
+            line(text, enabled: false)
+        case .recent(let title, _):
+            line(title)
+        case .speechModel:
+            line(L.t(.speechModel, lang), trailing: "›")
+        case .textPolish(let title, let checked, let enabled):
+            line(title, checked: checked, enabled: enabled)
+        case .action(let action):
+            line(action.title(lang), trailing: action.keyEquivalent.isEmpty ? nil : "⌘" + action.keyEquivalent)
+        }
+    }
+
+    private func line(_ text: String, checked: Bool = false, enabled: Bool = true, trailing: String? = nil) -> some View {
+        HStack(spacing: 0) {
+            Text(checked ? "✓" : "").frame(width: 20)
+            Text(text).lineLimit(1)
+            Spacer(minLength: 12)
+            if let trailing { Text(trailing).foregroundStyle(.secondary) }
+        }
+        .font(.system(size: 13))
+        .foregroundStyle(enabled ? Color.primary : Color.secondary.opacity(0.7))
+        .padding(.leading, 4).padding(.trailing, 14)
+        .frame(height: 22)
     }
 }
 #endif

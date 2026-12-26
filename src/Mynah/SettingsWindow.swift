@@ -39,7 +39,7 @@ final class SettingsWindowController {
     }
 }
 
-private enum Page: String, CaseIterable, Identifiable {
+enum SettingsPage: String, CaseIterable, Identifiable {
     case home, vocabulary, shortcuts, sound, general
     var id: String { rawValue }
 
@@ -67,25 +67,36 @@ private enum Page: String, CaseIterable, Identifiable {
 private struct SettingsView: View {
     @ObservedObject var settings: SettingsModel
     @ObservedObject var history: HistoryModel
-    @State private var page: Page? = .home
+    @State private var page: SettingsPage? = .home
 
     var body: some View {
         let lang = settings.settings.language
         NavigationSplitView {
-            List(Page.allCases, selection: $page) { page in
+            List(SettingsPage.allCases, selection: $page) { page in
                 Label(page.title(lang), systemImage: page.icon).tag(page)
             }
             .navigationSplitViewColumnWidth(min: 190, ideal: 200, max: 240)
         } detail: {
-            switch page ?? .home {
-            case .home: HomePage(history: history, lang: lang, toggleLabel: settings.settings.toggleHotkey?.label)
-            case .vocabulary: VocabularyPage(model: settings)
-            case .shortcuts: ShortcutsPage(model: settings)
-            case .sound: SoundPage(model: settings)
-            case .general: GeneralPage(model: settings)
-            }
+            SettingsPageView(page: page ?? .home, settings: settings, history: history)
         }
         .environment(\.locale, lang.locale)
+    }
+}
+
+/// One Settings page (the detail column).
+struct SettingsPageView: View {
+    let page: SettingsPage
+    @ObservedObject var settings: SettingsModel
+    @ObservedObject var history: HistoryModel
+
+    var body: some View {
+        switch page {
+        case .home: HomePage(history: history, lang: settings.settings.language, toggleLabel: settings.settings.toggleHotkey?.label)
+        case .vocabulary: VocabularyPage(model: settings)
+        case .shortcuts: ShortcutsPage(model: settings)
+        case .sound: SoundPage(model: settings)
+        case .general: GeneralPage(model: settings)
+        }
     }
 }
 

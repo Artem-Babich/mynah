@@ -511,50 +511,56 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        menu.addItem(withTitle: statusText, action: nil, keyEquivalent: "").isEnabled = false
-        if let hotkeyWarning {
-            menu.addItem(withTitle: "⚠️ " + L.f(.hotkeyTaken, L.current, hotkeyWarning), action: nil, keyEquivalent: "")
-                .isEnabled = false
-        }
-        menu.addItem(.separator())
-
-        let recent = historyModel.entries.prefix(10)
-        if recent.isEmpty {
-            menu.addItem(withTitle: L.t(.historyEmpty), action: nil, keyEquivalent: "").isEnabled = false
-        } else {
-            menu.addItem(withTitle: L.t(.recentHeader), action: nil, keyEquivalent: "").isEnabled = false
-            for entry in recent {
-                let title = entry.text.count > 60 ? String(entry.text.prefix(60)) + "…" : entry.text
-                let item = NSMenuItem(title: title, action: #selector(copyEntry(_:)), keyEquivalent: "")
-                item.target = self
-                item.representedObject = entry.text
-                item.toolTip = entry.text
-                menu.addItem(item)
-            }
-        }
-        menu.addItem(.separator())
-        menu.addItem(modelMenuItem())
-        menu.addItem(polishMenuItem())
-        if settingsModel.polishState.canRetry { addItem(menu, L.t(.menuRetryPolish), #selector(retryPolish)) }
-        addItem(menu, L.t(.menuSettings), #selector(openSettings), key: ",")
-        addItem(menu, L.t(.menuHowToUse), #selector(openWelcome))
-        addItem(menu, L.t(.menuOpenHistory), #selector(openHistory))
-        addItem(menu, L.t(.menuOpenLog), #selector(openLog))
-        let updates = NSMenuItem(title: L.t(.menuCheckForUpdates), action: #selector(Updater.checkForUpdates(_:)), keyEquivalent: "")
-        updates.target = updater
-        menu.addItem(updates)
-        if !Paster.isTrusted {
-            addItem(menu, L.t(.menuGrantAccessibility), #selector(openAccessibility))
-        }
-        if case .error = status { addItem(menu, L.t(.menuResetError), #selector(clearError)) }
-        menu.addItem(.separator())
-        addItem(menu, L.t(.menuQuit), #selector(quit), key: "q")
+        var hasError = false
+        if case .error = status { hasError = true }
+        let input = StatusMenu.Input(
+            status: statusText, hotkeyWarning: hotkeyWarning, recent: historyModel.entries.prefix(10).map(\.text),
+            polish: settingsModel.polishState, polishOn: settings.textPolish, accessibilityTrusted: Paster.isTrusted,
+            hasError: hasError)
+        for item in StatusMenu.items(input) { menu.addItem(menuItem(item)) }
     }
 
-    private func addItem(_ menu: NSMenu, _ title: String, _ action: Selector, key: String = "") {
-        let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
-        item.target = self
-        menu.addItem(item)
+    private func menuItem(_ item: StatusMenu.Item) -> NSMenuItem {
+        switch item {
+        case .info(let text):
+            let info = NSMenuItem(title: text, action: nil, keyEquivalent: "")
+            info.isEnabled = false
+            return info
+        case .separator:
+            return .separator()
+        case .recent(let title, let text):
+            let recent = NSMenuItem(title: title, action: #selector(copyEntry(_:)), keyEquivalent: "")
+            recent.target = self
+            recent.representedObject = text
+            recent.toolTip = text
+            return recent
+        case .speechModel:
+            return modelMenuItem()
+        case .textPolish(let title, let checked, let enabled):
+            // No action = greyed out (the menu enables every item whose target handles its action).
+            let polish = NSMenuItem(title: title, action: enabled ? #selector(togglePolish) : nil, keyEquivalent: "")
+            polish.target = self
+            polish.state = checked ? .on : .off
+            return polish
+        case .action(let action):
+            let entry = NSMenuItem(title: action.title(), action: selector(action), keyEquivalent: action.keyEquivalent)
+            entry.target = action == .checkForUpdates ? updater : self
+            return entry
+        }
+    }
+
+    private func selector(_ action: StatusMenu.Action) -> Selector {
+        switch action {
+        case .retryPolish: return #selector(retryPolish)
+        case .settings: return #selector(openSettings)
+        case .howToUse: return #selector(openWelcome)
+        case .openHistory: return #selector(openHistory)
+        case .openLog: return #selector(openLog)
+        case .checkForUpdates: return #selector(Updater.checkForUpdates(_:))
+        case .grantAccessibility: return #selector(openAccessibility)
+        case .resetError: return #selector(clearError)
+        case .quit: return #selector(quit)
+        }
     }
 
     /// «Speech model» submenu: the chosen model is checked (R47).
@@ -569,17 +575,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             submenu.addItem(option)
         }
         item.submenu = submenu
-        return item
-    }
-
-    /// «Text polish» (R58): checked when on; shows download progress or why it is unavailable.
-    private func polishMenuItem() -> NSMenuItem {
-        let state = settingsModel.polishState
-        let title = [L.t(.textPolish), state.detail(L.current)].compactMap { $0 }.joined(separator: " — ")
-        // No action = greyed out (the menu enables every item whose target handles its action).
-        let item = NSMenuItem(title: title, action: state == .unsupported ? nil : #selector(togglePolish), keyEquivalent: "")
-        item.target = self
-        item.state = settings.textPolish && state != .unsupported ? .on : .off
         return item
     }
 
