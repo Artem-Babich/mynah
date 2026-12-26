@@ -55,6 +55,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let media = MediaController()
     private var liveStarter: LiveStarter?
     private var liveSession: LivePreview?
+    /// Polish passes over the live text while dictating (R58); only with polish on and the model ready.
+    private var livePolish: LivePolishLoop?
+    private var livePolishPasses = 0
     /// Media was handed to MediaController for this recording (setting is read once at start).
     private var mediaEngaged = false
     /// Always-on hotkeys that another app already owns.
@@ -282,7 +285,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         startLivePreview()
         do {
             try recorder.start(deviceUID: settings.inputDeviceUID)
-            if settings.recordingWindow == .bar { overlay.showRecording() }
+            if settings.recordingWindow == .bar {
+                overlay.showRecording()
+                overlay.state.recognizing = liveSession != nil
+            }
             mediaEngaged = settings.mediaWhileRecording == .pause
             if mediaEngaged { media.recordingStarted() }
             registerRecordingHotkeys()
@@ -309,13 +315,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return false
     }
 
-    /// Live text + level meter in the bar. The pasted text still comes from the batch pass.
+    /// Live text + level meter in the bar. The pasted text still comes from the batch pass. With polish on, the
+    /// bar shows the live text polished (after the cleanup and the Dictionary, like the pasted text).
     private func startLivePreview() {
         let showBar = settings.recordingWindow == .bar
+        let replacements = settings.replacements
+        livePolish = nil
+        livePolishPasses = 0
+        if showBar, settings.textPolish, polish.state == .ready {
+            let polisher = polish.polisher
+            livePolish = LivePolishLoop(
+                protected: replacements.map(\.to),
+                polish: { try await polisher.polish($0) },
+                show: { [weak self] text in self?.overlay.state.text = text },
+                busy: { [weak self] running in
+                    self?.overlay.state.polishing = running
+                    if running { self?.livePolishPasses += 1 }
+                })
+        }
         let session = showBar ? liveStarter?({ [weak self] text in
             Task { @MainActor in
                 guard let self, self.status == .recording, !text.isEmpty else { return }
-                self.overlay.state.text = text
+                if let live = self.livePolish {
+                    let processed = TranscriptCleaner.clean(text)
+                        .flatMap { TranscriptCleaner.clean(VocabularyReplacer.apply($0, replacements)) }
+                    if let processed { live.update(processed) }
+                } else {
+                    self.overlay.state.text = text
+                }
             }
         }) : nil
         liveSession = session
@@ -328,6 +355,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func endLivePreview() {
+        livePolish?.stop()
+        overlay.state.recognizing = false
         recorder.onChunk = nil
         if let session = liveSession { Task { await session.stop() } }
         liveSession = nil
@@ -342,6 +371,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         _ = recorder.stop()
         releaseMedia()
         endLivePreview()
+        livePolish = nil
         overlay.hide()
         unregisterRecordingHotkeys()
         SoundPlayer.play(.cancel, settings: settings)
@@ -354,6 +384,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         releaseMedia()
         endLivePreview()
         unregisterRecordingHotkeys()
+        let live = livePolish
+        livePolish = nil
         let targetApp = NSWorkspace.shared.frontmostApplication
         let duration = RecordingPolicy.duration(sampleCount: samples.count, sampleRate: SpeechEngines.sampleRate)
         Log.info(String(format: "recording stop %.2fs send=%@", duration, send ? "yes" : "no"))
@@ -365,14 +397,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         SoundPlayer.play(.stop, settings: settings)
         overlay.showTranscribing()
         status = .transcribing
-        Task { await transcribe(samples, duration: duration, send: send, targetApp: targetApp) }
+        Task { await transcribe(samples, duration: duration, send: send, targetApp: targetApp, live: live) }
     }
 
-    private func transcribe(_ samples: [Float], duration: TimeInterval, send: Bool, targetApp: NSRunningApplication?) async {
+    private func transcribe(
+        _ samples: [Float], duration: TimeInterval, send: Bool, targetApp: NSRunningApplication?, live: LivePolishLoop?
+    ) async {
         let raw: String
+        overlay.state.recognizing = true
+        defer { overlay.state.recognizing = false }
         do {
             let t0 = Date()
             raw = try await engine.transcribe(samples: samples)
+            overlay.state.recognizing = false
             Log.info(String(format: "transcribed %.2fs audio in %.2fs, %d chars", duration, Date().timeIntervalSince(t0), raw.count))
         } catch {
             Log.info("transcription failed: \(error)")
@@ -387,16 +424,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             status = .ready
             return
         }
-        // R58: only the final text, right before pasting, after vocabulary replacements (so the model sees the
-        // user's terms and the guard keeps them); while the model is not ready the recognized text is pasted at once.
+        // R58: the final text, right before pasting, after vocabulary replacements (so the model sees the user's
+        // terms and the guard keeps them); while the model is not ready the recognized text is pasted at once. When it
+        // is exactly the text the last live pass polished, that result is pasted without running the model again.
         let polisher = polish.polisher
         let t1 = Date()
-        if settings.textPolish, polish.state != .ready { Log.info("polish skipped: model \(polish.state)") }
-        let polished = await PolishStep.run(recognized, enabled: settings.textPolish && polish.state == .ready) {
-            try await polisher.polish($0)
-        }
-        if polished.outcome != .off {
-            Log.info(String(format: "polish %@ in %.2fs", polished.outcome.rawValue, Date().timeIntervalSince(t1)))
+        if live != nil { Log.info("live polish: \(livePolishPasses) passes") }
+        let polished: (text: String, outcome: PolishOutcome)
+        if settings.textPolish, let reused = live?.reuse(for: recognized) {
+            polished = reused
+            Log.info("polish \(reused.outcome.rawValue): reused the live pass")
+        } else {
+            let enabled = settings.textPolish && polish.state == .ready
+            if settings.textPolish, !enabled { Log.info("polish skipped: model \(polish.state)") }
+            overlay.state.polishing = enabled
+            polished = await PolishStep.run(recognized, enabled: enabled, protected: settings.replacements.map(\.to)) {
+                try await polisher.polish($0)
+            }
+            overlay.state.polishing = false
+            if polished.outcome != .off {
+                Log.info(String(format: "polish %@ in %.2fs", polished.outcome.rawValue, Date().timeIntervalSince(t1)))
+            }
         }
         overlay.hide()
         let text = polished.text

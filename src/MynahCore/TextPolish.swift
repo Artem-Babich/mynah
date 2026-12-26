@@ -339,24 +339,27 @@ public enum PolishStep {
     private enum Reply: Sendable { case done(String?), failed, timedOut }
 
     /// Returns at the limit even if `work` ignores cancellation (it is cancelled and left to finish on its own).
+    /// Cancelling the caller cancels `work` too (a live pass when recording stops).
     private static func withTimeout(
         _ timeout: Duration, _ work: @escaping @Sendable () async throws -> String?
     ) async -> Reply {
         let once = Once<Reply>()
-        var timer: Task<Void, Never>?
-        let reply = await withCheckedContinuation { continuation in
-            once.set(continuation)
-            let task = Task {
-                do { once.resume(.done(try await work())) } catch { once.resume(.failed) }
-            }
-            timer = Task {
-                try? await Task.sleep(for: timeout)
-                guard !Task.isCancelled else { return }
-                task.cancel()
-                once.resume(.timedOut)
-            }
+        let task = Task {
+            do { once.resume(.done(try await work())) } catch { once.resume(.failed) }
         }
-        timer?.cancel()
+        let timer = Task {
+            try? await Task.sleep(for: timeout)
+            guard !Task.isCancelled else { return }
+            task.cancel()
+            once.resume(.timedOut)
+        }
+        let reply = await withTaskCancellationHandler {
+            await withCheckedContinuation { once.set($0) }
+        } onCancel: {
+            task.cancel()
+            once.resume(.failed)
+        }
+        timer.cancel()
         return reply
     }
 }

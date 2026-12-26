@@ -7,6 +7,7 @@ import MynahEngine
 // mynah-cli [--model <id>] download            — fetch the model (Parakeet v3 by default) into its cache
 // mynah-cli [--model <id>] transcribe <file>   — transcribe an audio file and print the text
 // mynah-cli [--model <id>] live <file>         — stream a file at real-time speed, print live updates
+//                                               (--polish: also polish them as the bar does, R58; prints "P" lines)
 // mynah-cli polish [text…]                    — text polish (R58): download/load the model, polish each line
 //                                               (arguments, or stdin lines), print the pasted text and timings
 // mynah-cli polish --eval <tsv>                — score polish on scripts/polish-eval.tsv (fixed / false edits / rejected)
@@ -16,6 +17,8 @@ let usage = "usage: mynah-cli [--model <\(SpeechModel.allCases.map(\.rawValue).j
     + "download | transcribe <audio-file> | live <audio-file> | polish [text] | polish --eval <tsv>"
 var args = Array(CommandLine.arguments.dropFirst())
 var model = SpeechModel.default
+let livePolishOn = args.contains("--polish")
+args.removeAll { $0 == "--polish" }
 if let i = args.firstIndex(of: "--model") {
     guard i + 1 < args.count, let chosen = SpeechModel(rawValue: args[i + 1]) else {
         print(usage)
@@ -83,8 +86,22 @@ do {
     case "live" where args.count >= 2:
         // Feed the file as 16 kHz mono in 100 ms chunks at real-time speed and print live updates.
         let t0 = Date()
-        let onText: @Sendable (String) -> Void = { text in
-            print(String(format: "[%5.2fs] %@", Date().timeIntervalSince(t0), text))
+        let stamp: @Sendable () -> String = { String(format: "[%5.2fs]", Date().timeIntervalSince(t0)) }
+        var polisher: TextPolisher?
+        var loop: LivePolishLoop?
+        if livePolishOn {
+            let p = TextPolisher(directory: PolishModel.directory(support: support))
+            try await p.prepare(progress: nil)
+            polisher = p
+            loop = await MainActor.run {
+                LivePolishLoop(polish: { try await p.polish($0) },
+                               show: { print("\(stamp()) P \($0)") },
+                               busy: { print("\(stamp()) P \($0 ? "pass started" : "pass done")") })
+            }
+        }
+        let onText: @Sendable (String) -> Void = { [loop] text in
+            print("\(stamp()) \(text)")
+            if let loop, let clean = TranscriptCleaner.clean(text) { Task { @MainActor in loop.update(clean) } }
         }
         var session = await engine.liveStarter()?(onText)
         // WB_LIVE="chunk,left,right" overrides Parakeet's window layout for experiments.
@@ -110,6 +127,10 @@ do {
         }
         try await Task.sleep(nanoseconds: 1_500_000_000)
         await session.stop()
+        if let loop {
+            await MainActor.run { loop.stop() }
+            await polisher?.unload()
+        }
     default:
         print(usage)
         exit(2)

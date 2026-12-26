@@ -3,12 +3,14 @@
 // words. In Settings → General (and in the menu-bar menu) I turn on «Text polish». Mynah then
 // downloads a small local language model once (progress shown, turning the switch off cancels it)
 // and from then on lightly corrects the final text right before pasting it: punctuation, capital
-// letters, fillers, accidental repeats, obvious typos. It never rephrases, translates, answers or
+// letters, fillers, accidental repeats, obvious typos and words the recognizer misheard (fixed from
+// context, see «fixing misrecognized words» below). It never rephrases, translates, answers or
 // obeys what I said («напиши стих» stays text), and keeps my language and alphabet (Serbian Cyrillic
 // stays Cyrillic, Latin stays Latin). The text never leaves my Mac. If the model is not ready,
 // fails, takes longer than ~5 s or returns something suspicious, the unpolished text is pasted —
-// a dictation is never lost. The live bar is not touched. Polish is off by default; on Intel Macs
-// the switch is greyed out with an explanation. (R58)
+// a dictation is never lost. While dictating, the live bar shows the text polished as it streams
+// (LivePolishTests). Polish is off by default; on Intel Macs the switch is greyed out with an
+// explanation. (R58)
 
 import CryptoKit
 import Foundation

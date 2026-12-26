@@ -1,0 +1,135 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import Foundation
+
+/// The live bar's text while polish runs during dictation (R58, R21).
+public enum LivePolish {
+    /// The polished text of `input` as far as the recognizer's `current` text still has `input`'s words, then the
+    /// rest of `current` as recognized. The recognizer may rewrite earlier words: the polished text is kept only up to
+    /// the first rewritten word, and not at all when the rewrite reaches the beginning.
+    public static func display(current: String, input: String, polished: String) -> String {
+        guard let path = PolishGuard.alignment(original: input, polished: polished, protected: []) else { return current }
+        return display(current: current, input: input, polished: polished, path: path)
+    }
+
+    static func display(current: String, input: String, polished: String, path: [(heard: Int, said: Int)]) -> String {
+        let result = polished.trimmingCharacters(in: .whitespacesAndNewlines)
+        let now = PolishGuard.words(current), was = PolishGuard.words(input)
+        var common = 0
+        while common < min(now.count, was.count), now[common].word == was[common].word { common += 1 }
+        guard let cut = path.last(where: { $0.heard <= common }), cut.heard > 0 else { return current }
+        let said = PolishGuard.words(result)
+        var head = cut.said < said.count ? String(result[..<said[cut.said].range.lowerBound]) : result
+        head = head.trimmingCharacters(in: .whitespaces)
+        guard cut.heard < now.count else { return head }
+        // The model ended the sentence where the recognized text ended; more words follow now.
+        if head.hasSuffix("."), !head.hasSuffix("..") { head.removeLast() }
+        return head + " " + current[now[cut.heard].range.lowerBound...]
+    }
+}
+
+/// Polishes the recognized text again and again while dictating (R58): one pass at a time, at most one start per
+/// `interval`, always over the newest whole text (the recognizer may have rewritten earlier words). `show` gets the
+/// bar's text on every update and after every pass; `busy` is true while a pass runs (the bar's polish indicator).
+@MainActor
+public final class LivePolishLoop {
+    private struct Pass {
+        let input: String
+        let text: String
+        let outcome: PolishOutcome
+        let path: [(heard: Int, said: Int)]?
+    }
+
+    private let interval: Duration
+    private let timeout: Duration
+    private let protected: [String]
+    private let polish: @Sendable (String) async throws -> String?
+    private let show: (String) -> Void
+    private let busy: (Bool) -> Void
+    private var latest = ""
+    private var done: Pass?
+    private var running: Task<Void, Never>?
+    private var lastStart: ContinuousClock.Instant?
+    private var timer: Task<Void, Never>?
+    private var stopped = false
+
+    /// `protected`: the Dictionary's terms (R31), kept as they are.
+    public init(interval: Duration = .seconds(2), timeout: Duration = PolishStep.defaultTimeout, protected: [String] = [],
+                polish: @escaping @Sendable (String) async throws -> String?,
+                show: @escaping (String) -> Void, busy: @escaping (Bool) -> Void = { _ in }) {
+        self.interval = interval
+        self.timeout = timeout
+        self.protected = protected
+        self.polish = polish
+        self.show = show
+        self.busy = busy
+    }
+
+    /// The recognizer's whole current text (after the cleanup and the Dictionary, like the final text).
+    public func update(_ text: String) {
+        guard !stopped else { return }
+        latest = text
+        show(display())
+        schedule()
+    }
+
+    /// Recording ended: the running pass is cancelled (the final polish needs the model) and nothing more is shown.
+    public func stop() {
+        stopped = true
+        timer?.cancel()
+        timer = nil
+        if let running {
+            running.cancel()
+            self.running = nil
+            busy(false)
+        }
+    }
+
+    /// The last pass's result when it polished exactly `text`; failures are not reused (the final step tries again).
+    public func reuse(for text: String) -> (text: String, outcome: PolishOutcome)? {
+        guard let done, done.input == text, done.outcome == .polished || done.outcome == .rejected else { return nil }
+        return (done.text, done.outcome)
+    }
+
+    private func display() -> String {
+        guard let done, done.outcome == .polished, let path = done.path else { return latest }
+        return LivePolish.display(current: latest, input: done.input, polished: done.text, path: path)
+    }
+
+    private func schedule() {
+        guard !stopped, running == nil, timer == nil, !latest.isEmpty, latest != done?.input else { return }
+        if let lastStart, ContinuousClock.now < lastStart + interval {
+            let due = lastStart + interval
+            timer = Task { [weak self] in
+                try? await Task.sleep(until: due, clock: .continuous)
+                guard !Task.isCancelled, let self else { return }
+                self.timer = nil
+                self.schedule()
+            }
+            return
+        }
+        start()
+    }
+
+    private func start() {
+        let input = latest
+        lastStart = .now
+        busy(true)
+        let (polish, timeout, protected) = (polish, timeout, protected)
+        running = Task { [weak self] in
+            let result = await PolishStep.run(input, enabled: true, timeout: timeout, protected: protected, polish: polish)
+            guard !Task.isCancelled else { return }
+            self?.finish(input, result)
+        }
+    }
+
+    private func finish(_ input: String, _ result: (text: String, outcome: PolishOutcome)) {
+        running = nil
+        busy(false)
+        guard !stopped else { return }
+        let path = result.outcome == .polished
+            ? PolishGuard.alignment(original: input, polished: result.text, protected: protected) : nil
+        done = Pass(input: input, text: result.text, outcome: result.outcome, path: path)
+        show(display())
+        schedule()
+    }
+}
