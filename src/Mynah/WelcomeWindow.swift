@@ -216,7 +216,9 @@ struct WelcomeView: View {
                             Text(choice.choiceLabel(lang)).tag(choice)
                         }
                     }
-                    .padding(.leading, 38)
+                    // No label: the item's title above already says «Speech model» (VoiceOver still reads it).
+                    .labelsHidden()
+                    .padding(.leading, 42)  // under the item's text: badge 28 + spacing 14
                     .padding(.bottom, 14)
                     // 0.7.4: the polish model is an item of its own, downloaded after the speech model; never blocks
                     // dictation. No item on Intel Macs.
