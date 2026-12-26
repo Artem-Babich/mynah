@@ -7,6 +7,7 @@
 // long pause costs nothing. If recognizing a piece fails, the whole recording is recognized in one pass, as
 // before. While the polish model is not ready, the recognized text is pasted.
 
+import Accelerate
 import Foundation
 import Testing
 @testable import MynahCore
@@ -14,13 +15,20 @@ import Testing
 private let rate = 16_000
 
 /// Loud tone = speech (each `word` its own pitch, so the fake recognizer can tell them apart), faint noise = silence.
+/// Vectorized: these suites run on the main actor next to tests that measure time, so the audio must be cheap to make.
+private func tone(_ seconds: Double, step: Float, amplitude: Float) -> [Float] {
+    let count = Int(seconds * Double(rate))
+    guard count > 0 else { return [] }
+    let phases = vDSP.multiply(step, (0..<count).map(Float.init))
+    return vDSP.multiply(amplitude, vForce.sin(phases))
+}
+
 private func speech(_ seconds: Double, word: Int = 0) -> [Float] {
-    let step = 0.05 * Float(word + 1)
-    return (0..<Int(seconds * Double(rate))).map { 0.3 * sin(Float($0) * step) }
+    tone(seconds, step: 0.05 * Float(word + 1), amplitude: 0.3)
 }
 
 private func silence(_ seconds: Double) -> [Float] {
-    (0..<Int(seconds * Double(rate))).map { 0.0008 * sin(Float($0) * 1.3) }
+    tone(seconds, step: 1.3, amplitude: 0.0008)
 }
 
 @Suite("Pauses split the recording")
@@ -171,7 +179,8 @@ private actor GatedPolisher {
 }
 
 @MainActor
-@Suite("Recognize and polish while dictating (0.7.4)")
+// One test at a time: twelve pipelines at once load the pool that LivePolishTests measures time on.
+@Suite("Recognize and polish while dictating (0.7.4)", .serialized)
 struct DictationPipelineTests {
     private func pipeline(_ recognizer: FakeRecognizer, _ polisher: FakePolisher?) -> DictationPipeline {
         DictationPipeline(
