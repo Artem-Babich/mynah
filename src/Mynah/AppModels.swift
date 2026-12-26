@@ -23,12 +23,20 @@ final class SettingsModel: ObservableObject {
     @Published var isCapturingShortcut = false
     /// What the «Text polish» switch shows (R58); set by PolishController.
     @Published var polishState: PolishState = .off
+    /// «Retry» next to a failed polish download (Welcome, Settings); set by the app to PolishController.retry.
+    var retryPolish: () -> Void = {}
 
     private let store: SettingsStore
 
     init(store: SettingsStore = SettingsStore(fileURL: AppPaths.settings)) {
         self.store = store
-        self.settings = store.settings
+        var settings = store.settings
+        // 0.7.3: polish on by default; a 0.7.x «off» is kept only when the user had turned it on and off.
+        if settings.resolveOldPolishDefault(modelInstalled: PolishController.isModelInstalled) {
+            Log.info("settings: polish \(settings.textPolish ? "on (0.7.3 default)" : "off (kept)")")
+            do { try store.update(settings) } catch { Log.info("settings save failed: \(error)") }
+        }
+        self.settings = settings
     }
 }
 

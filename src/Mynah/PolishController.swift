@@ -3,11 +3,12 @@ import Foundation
 import MynahCore
 import MynahEngine
 
-/// Follows the «Text polish» switch (R58): on → download (if missing) and load the model, off → cancel the
-/// download or unload. Every change waits for the previous one, so quick on/off/on never races on the model.
+/// Follows the «Text polish» switch (R58): on → download (if missing; after the speech model, with enough free
+/// space) and load the model, off → cancel the download or unload. Welcome, Settings and the menu show its state. Every change waits for the previous one, so quick on/off/on never races on the model.
 @MainActor
 final class PolishController {
-    let polisher = TextPolisher(directory: PolishModel.directory(support: AppPaths.support))
+    private static let directory = PolishModel.directory(support: AppPaths.support)
+    let polisher = TextPolisher(directory: PolishController.directory)
     private let report: (PolishState) -> Void
     private var task: Task<Void, Never>?
     private var generation = 0
@@ -21,11 +22,24 @@ final class PolishController {
     /// The instruction and style switch (R58, 2026-12-26); its prompt is evaluated ahead of the next dictation.
     private var style = PolishStyle.default
 
+    /// The speech model is ready or failed: a missing polish model may download now (0.7.3: dictation comes first).
+    var speechModelSettled = false {
+        didSet { if speechModelSettled, !oldValue, state == .waiting { apply(enabled: true) } }
+    }
+
     init(report: @escaping (PolishState) -> Void) { self.report = report }
+
+    /// For the 0.7.3 settings migration (`AppSettings.resolveOldPolishDefault`).
+    static var isModelInstalled: Bool { ModelInstaller.isInstalled(PolishModel.file, in: directory) }
+
+    /// «Retry» in Welcome and Settings: after a failed download or a full disk.
+    func retry() {
+        if state.canRetry { apply(enabled: true) }
+    }
 
     func apply(enabled: Bool) {
         guard PolishSupport.isSupportedHere else { state = .unsupported; return }
-        if enabled, state != .off, !isFailed { return }  // already loading or ready
+        if enabled, state != .off, state != .waiting, !state.canRetry { return }  // already loading or ready
         if !enabled, state == .off { return }
         generation += 1
         let generation = generation
@@ -40,6 +54,19 @@ final class PolishController {
                 Log.info("polish model unloaded")
             }
             return
+        }
+        let installed = ModelInstaller.isInstalled(PolishModel.file, in: Self.directory)
+        switch PolishDownload.start(installed: installed, speechModelSettled: speechModelSettled,
+                                    freeBytes: installed ? nil : Self.freeBytes()) {
+        case .waitForSpeechModel:
+            state = .waiting
+            return
+        case .noSpace(let needed, let available):
+            Log.info("polish download not started: \(available) bytes free, \(needed) needed")
+            state = .noSpace(needed: needed, available: available)
+            return
+        case .load, .download:
+            break
         }
         state = .loading
         task = Task { [weak self] in
@@ -83,9 +110,11 @@ final class PolishController {
         }
     }
 
-    private var isFailed: Bool {
-        if case .failed = state { return true }
-        return false
+    /// Free space for important downloads on the home volume; nil when it cannot be read.
+    private static func freeBytes() -> Int64? {
+        try? AppPaths.support.deletingLastPathComponent()
+            .resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+            .volumeAvailableCapacityForImportantUsage
     }
 
     /// Ignores progress of a load that was superseded by a newer switch change, and late progress after `.ready`
@@ -105,8 +134,5 @@ final class PolishController {
 }
 
 extension PolishState {
-    var isFailure: Bool {
-        if case .failed = self { return true }
-        return false
-    }
+    var isFailure: Bool { canRetry }
 }

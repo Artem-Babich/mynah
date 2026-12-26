@@ -23,6 +23,11 @@ public enum L {
         String(format: t(key, language), locale: language.locale, arguments: args)
     }
 
+    /// Bytes as decimal gigabytes with one digit, in the language's notation («4.0» / «4,0»).
+    public static func gigabytes(_ bytes: Int64, _ language: AppLanguage = current) -> String {
+        String(format: "%.1f", locale: language.locale, Double(bytes) / 1_000_000_000)
+    }
+
     private static func table(_ language: AppLanguage) -> [Key: String] {
         language == .en ? en : ru
     }
@@ -60,6 +65,11 @@ public enum L {
         // polish instruction (R58, 2026-12-26)
         case polishInstruction, polishInstructionReset, polishInstructionCount, polishInstructionHint, polishAllowStyle
         case polishSetupCopy, polishSetupCopied
+        // polish on by default, Welcome row (0.7.3)
+        case polishWaiting, polishNoSpace, polishRetry, polishSkip, polishTurnOn
+        case stepPolishTitle, stepPolishHint, stepPolishReady, stepPolishOff
+        // permission guide next to System Settings (0.7.3)
+        case guideTitle, guideNotInList, guideClose
         // durations
         case durationUnderMinute, durationMinutes, durationHours, durationHoursMinutes
         // welcome checklist
@@ -177,6 +187,18 @@ public enum L {
         .polishFailed: "Model error: %@",
         .polishUnsupported: "Needs a Mac with Apple Silicon",
         .polishCancelDownload: "Cancel download",
+        .polishWaiting: "Starts after the speech model",
+        .polishNoSpace: "Not enough disk space: needs %@ GB free, %@ GB available",
+        .polishRetry: "Retry",
+        .polishSkip: "Skip",
+        .polishTurnOn: "Turn on",
+        .stepPolishTitle: "Text polish model (%@ GB)",
+        .stepPolishHint: "Until it is ready, text is pasted without polish.",
+        .stepPolishReady: "Fixes punctuation and misheard words before pasting.",
+        .stepPolishOff: "Off. You can turn it on in Settings → General.",
+        .guideTitle: "Turn on Mynah in Privacy & Security → %@",
+        .guideNotInList: "Not in the list? Click + below it, or drag this icon into the list.",
+        .guideClose: "Close",
         .polishInstruction: "Polish instruction",
         .polishInstructionReset: "Reset to default",
         .polishInstructionCount: "%d / %d",
@@ -328,6 +350,18 @@ public enum L {
         .polishFailed: "Ошибка модели: %@",
         .polishUnsupported: "Нужен Mac с Apple Silicon",
         .polishCancelDownload: "Отменить загрузку",
+        .polishWaiting: "Начнётся после модели распознавания",
+        .polishNoSpace: "Мало места на диске: нужно %@ ГБ свободных, есть %@ ГБ",
+        .polishRetry: "Повторить",
+        .polishSkip: "Не нужна",
+        .polishTurnOn: "Включить",
+        .stepPolishTitle: "Модель полировки текста (%@ ГБ)",
+        .stepPolishHint: "Пока она не готова, текст вставляется без полировки.",
+        .stepPolishReady: "Исправляет пунктуацию и неверно распознанные слова перед вставкой.",
+        .stepPolishOff: "Выключена. Включить можно в Настройках → Общие.",
+        .guideTitle: "Включите Mynah в Privacy & Security → %@",
+        .guideNotInList: "Нет в списке? Нажмите + под ним или перетащите эту иконку в список.",
+        .guideClose: "Закрыть",
         .polishInstruction: "Инструкция для полировки",
         .polishInstructionReset: "Сбросить",
         .polishInstructionCount: "%d / %d",

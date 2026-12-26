@@ -45,6 +45,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         didSet {
             refreshIcon()
             syncWelcomeModel()
+            // The polish model downloads after the speech model (0.7.3), so dictation is available first.
+            if case .loading = status {} else { polish.speechModelSettled = true }
             if isBusy(oldValue), !isBusy(status) {
                 DispatchQueue.main.async { [weak self] in self?.applyPendingModel() }
             }
@@ -123,6 +125,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self.engine.setLanguages(settings.languages(for: self.activeModel))
             }
             .store(in: &cancellables)
+        settingsModel.retryPolish = { [weak self] in self?.polish.retry() }
         // Text polish (R58): the switch downloads/loads or cancels/unloads the model.
         settingsModel.$settings
             .map(\.textPolish)
@@ -575,7 +578,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // No action = greyed out (the menu enables every item whose target handles its action).
         let item = NSMenuItem(title: title, action: state == .unsupported ? nil : #selector(togglePolish), keyEquivalent: "")
         item.target = self
-        item.state = settings.textPolish ? .on : .off
+        item.state = settings.textPolish && state != .unsupported ? .on : .off
         return item
     }
 
