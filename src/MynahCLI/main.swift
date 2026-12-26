@@ -8,6 +8,7 @@ import MynahEngine
 // mynah-cli [--model <id>] transcribe <file>   — transcribe an audio file and print the text
 // mynah-cli [--model <id>] live <file>         — stream a file at real-time speed, print live updates
 //                                               (--polish: also polish them as the bar does, R58; prints "P" lines)
+// mynah-cli [--model <id>] dictate <file> [out] — stop→paste time before/after 0.7.4 (real-time playback; out.*.txt texts)
 // mynah-cli polish [text…]                    — text polish (R58): download/load the model, polish each line
 //                                               (arguments, or stdin lines), print the pasted text and timings
 // mynah-cli polish --eval <tsv>                — score polish on scripts/polish-eval.tsv (fixed / false edits / rejected)
@@ -145,6 +146,50 @@ do {
             await MainActor.run { loop.stop() }
             await polisher?.unload()
         }
+    case "dictate" where args.count >= 2:
+        // Stop→paste time (0.7.4): «before» = the whole recording recognized and polished after stop (0.7.3);
+        // «after» = the file played at real-time speed into DictationPipeline, then the time `finish` takes.
+        let samples = try AudioFileReader.samples(URL(fileURLWithPath: args[1]))
+        let polisher = TextPolisher(directory: PolishModel.directory(support: support))
+        try await polisher.prepare(progress: nil)
+        try await polisher.warm(style)
+        let polish: DictationPipeline.Polish = { text in
+            await PolishStep.run(text, enabled: true, allowStyleChanges: style.allowStyleChanges) {
+                try await polisher.polish($0, style: style)
+            }
+        }
+        let out = args.count >= 3 ? args[2] : nil
+        let t0 = Date()
+        let raw = try await engine.transcribe(samples: samples)
+        let t1 = Date()
+        let before = await polish(TranscriptCleaner.clean(raw) ?? "")
+        let t2 = Date()
+        print(String(format: "before: stt %.2fs + polish %.2fs = %.2fs (%d chars)", t1.timeIntervalSince(t0),
+                     t2.timeIntervalSince(t1), t2.timeIntervalSince(t0), before.text.count))
+        let pipeline = await MainActor.run {
+            DictationPipeline(transcribe: { try await engine.transcribe(samples: $0) },
+                              prepare: { TranscriptCleaner.clean($0) }, polish: polish)
+        }
+        let chunk = Int(SpeechEngines.sampleRate / 10)
+        let start = Date()
+        for (i, from) in stride(from: 0, to: samples.count, by: chunk).enumerated() {
+            let part = Array(samples[from..<min(from + chunk, samples.count)])
+            await MainActor.run { pipeline.append(part) }
+            let due = start.addingTimeInterval(Double(i + 1) / 10)
+            if due > Date() { try await Task.sleep(nanoseconds: UInt64(due.timeIntervalSinceNow * 1e9)) }
+        }
+        let t3 = Date()
+        let after = try await pipeline.finish(samples)
+        print(String(format: "after: stop→text %.2fs (trimmed %.1fs silence, stt after stop %.2fs, polish after stop %.2fs, %d pieces before stop, "
+                     + "polish reused %d chars, new %d chars, fallback %@)", Date().timeIntervalSince(t3), after.trimmed,
+                     after.sttSeconds, after.polishSeconds, after.piecesBeforeStop, after.reusedChars, after.newChars, after.fallback ? "yes" : "no"))
+        if let out {
+            try (TranscriptCleaner.clean(raw) ?? "").write(toFile: out + ".before.raw.txt", atomically: true, encoding: .utf8)
+            try before.text.write(toFile: out + ".before.txt", atomically: true, encoding: .utf8)
+            try after.recognized.write(toFile: out + ".after.raw.txt", atomically: true, encoding: .utf8)
+            try after.text.write(toFile: out + ".after.txt", atomically: true, encoding: .utf8)
+        }
+        await polisher.unload()
     default:
         print(usage)
         exit(2)
