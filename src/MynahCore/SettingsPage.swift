@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import Foundation
+
+/// The Settings window's pages, in sidebar order.
+public enum SettingsPage: String, CaseIterable, Identifiable {
+    case home, shortcuts, vocabulary, sound, general
+    public var id: String { rawValue }
+
+    public func title(_ lang: AppLanguage) -> String {
+        switch self {
+        case .home: return L.t(.pageHome, lang)
+        case .vocabulary: return L.t(.pageVocabulary, lang)
+        case .shortcuts: return L.t(.pageShortcuts, lang)
+        case .sound: return L.t(.pageSound, lang)
+        case .general: return L.t(.pageGeneral, lang)
+        }
+    }
+
+    public var icon: String {
+        switch self {
+        case .home: return "house"
+        case .vocabulary: return "character.book.closed"
+        case .shortcuts: return "keyboard"
+        case .sound: return "speaker.wave.2"
+        case .general: return "gearshape"
+        }
+    }
+}

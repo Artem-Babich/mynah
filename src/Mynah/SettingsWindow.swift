@@ -39,31 +39,6 @@ final class SettingsWindowController {
     }
 }
 
-enum SettingsPage: String, CaseIterable, Identifiable {
-    case home, vocabulary, shortcuts, sound, general
-    var id: String { rawValue }
-
-    func title(_ lang: AppLanguage) -> String {
-        switch self {
-        case .home: return L.t(.pageHome, lang)
-        case .vocabulary: return L.t(.pageVocabulary, lang)
-        case .shortcuts: return L.t(.pageShortcuts, lang)
-        case .sound: return L.t(.pageSound, lang)
-        case .general: return L.t(.pageGeneral, lang)
-        }
-    }
-
-    var icon: String {
-        switch self {
-        case .home: return "house"
-        case .vocabulary: return "character.book.closed"
-        case .shortcuts: return "keyboard"
-        case .sound: return "speaker.wave.2"
-        case .general: return "gearshape"
-        }
-    }
-}
-
 private struct SettingsView: View {
     @ObservedObject var settings: SettingsModel
     @ObservedObject var history: HistoryModel
@@ -333,9 +308,10 @@ private struct SoundPage: View {
 
 // MARK: General
 
-/// «Polish instruction» (R58): the editable instruction with a counter and «Reset to default», «Allow style changes»
-/// and «Copy setup prompt» (a prompt for a chatbot that writes the instruction with the user).
-private struct PolishInstructionSection: View {
+/// Text polish (R58, 0.7.4): no switch, no description; the polish model's status while it is not ready, then the
+/// editable instruction with a counter and «Reset to default», and «Copy setup prompt» (a prompt for a chatbot that
+/// writes the instruction with the user).
+private struct PolishSection: View {
     @ObservedObject var model: SettingsModel
     @State private var copied = false
 
@@ -343,6 +319,7 @@ private struct PolishInstructionSection: View {
         let lang = model.settings.language
         let text = model.settings.polishInstructionText
         Section {
+            if model.polishState.showsStatusInSettings { PolishModelStatus(state: model.polishState, lang: lang) { model.retryPolish() } }
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     Text(L.t(.polishInstruction, lang))
@@ -361,7 +338,6 @@ private struct PolishInstructionSection: View {
                     .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.3)))
                     .accessibilityLabel(L.t(.polishInstruction, lang))
             }
-            Toggle(L.t(.polishAllowStyle, lang), isOn: $model.settings.polishAllowStyleChanges)
             VStack(alignment: .leading, spacing: 4) {
                 Button(L.t(.polishSetupCopy, lang)) {
                     PolishSetupPrompt.copy(for: model.settings) { prompt in
@@ -378,8 +354,38 @@ private struct PolishInstructionSection: View {
                     Text(L.t(.polishSetupCopied, lang)).font(.caption).foregroundStyle(.secondary)
                 }
             }
+        } header: {
+            Text(L.t(.textPolish, lang))
         } footer: {
             Text(L.t(.polishInstructionHint, lang)).font(.caption).foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// «Text polish model» while it is not ready: progress, waiting, loading, or the error with «Retry».
+private struct PolishModelStatus: View {
+    let state: PolishState
+    let lang: AppLanguage
+    let onRetry: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(OnboardingChecklist.polishTitle(lang))
+                if let detail = state.detail(lang) {
+                    Text(detail).font(.caption)
+                        .foregroundStyle(state.isFailure ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                }
+            }
+            Spacer()
+            switch state {
+            case .downloading(let p):
+                ProgressView(value: p).frame(width: 120).accessibilityLabel(L.t(.polishProgressLabel, lang))
+            case .loading:
+                ProgressView().controlSize(.small)
+            default:
+                if state.canRetry { Button(L.t(.polishRetry, lang), action: onRetry) }
+            }
         }
     }
 }
@@ -427,37 +433,9 @@ struct GeneralPage: View {
                 }
             }
 
-            // R58: on by default (0.7.3); turning it on downloads the model, turning it off cancels the download.
-            // The same state, progress and «Retry» as the Welcome window's step 3.
-            Section {
-                Toggle(L.t(.textPolish, lang), isOn: Binding(
-                    get: { model.polishState != .unsupported && model.settings.textPolish },
-                    set: { model.settings.textPolish = $0 }))
-                    .disabled(model.polishState == .unsupported)
-                if case .downloading(let p) = model.polishState {
-                    HStack {
-                        ProgressView(value: p).accessibilityLabel(L.t(.polishProgressLabel, lang))
-                        Button(L.t(.polishCancelDownload, lang)) { model.settings.textPolish = false }
-                    }
-                }
-                if let detail = model.polishState.detail(lang) {
-                    HStack {
-                        Text(detail).font(.caption)
-                            .foregroundStyle(model.polishState.isFailure ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
-                        if model.polishState.canRetry {
-                            Spacer()
-                            Button(L.t(.polishRetry, lang)) { model.retryPolish() }
-                        }
-                    }
-                }
-            } footer: {
-                Text(L.f(.textPolishHint, lang, L.gigabytes(Int64(PolishModel.file.compressedBytes), lang)))
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-
-            // R58 (2026-12-26): the user's instruction (the built-in frame around it is not editable) and the style switch.
-            if model.settings.textPolish, model.polishState != .unsupported {
-                PolishInstructionSection(model: model)
+            // R58 (0.7.4): polish is always on; nothing about it on Intel Macs.
+            if model.polishState != .unsupported {
+                PolishSection(model: model)
             }
 
             Section(L.t(.recordingWindowSection, lang)) {
