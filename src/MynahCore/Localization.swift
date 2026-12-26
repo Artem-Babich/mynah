@@ -74,7 +74,7 @@ public enum L {
         // text polish (R58)
         case textPolish, polishDownloading, polishLoading, polishFailed, polishUnsupported
         // polish instruction (R58, 2026-12-26)
-        case polishInstruction, polishInstructionReset, polishInstructionCount, polishInstructionHint
+        case polishInstruction, polishInstructionReset, polishInstructionCount
         case polishSetupCopy, polishSetupCopied
         // polish on by default, Welcome row (0.7.3)
         case polishWaiting, polishNoSpace, polishRetry
@@ -104,7 +104,7 @@ public enum L {
         .menuOpenLog: "Open log",
         .menuCheckForUpdates: "Check for Updates…",
         .menuGrantAccessibility: "Allow pasting (Accessibility)…",
-        .menuPolishFailed: "Text polish isn't working — see Settings → General",
+        .menuPolishFailed: "Polish isn't working",
         .menuResetError: "Reset error",
         .menuQuit: "Quit",
         .errModel: "Model: %@",
@@ -201,7 +201,7 @@ public enum L {
         .polishNoSpace: "Not enough disk space: needs %@ GB free, %@ GB available. Free up space and click Retry.",
         .polishRetry: "Retry",
         .stepPolishTitle: "Text polish model",
-        .stepPolishHint: "Fixes punctuation and misheard words before pasting. Downloads once (~%@ GB).",
+        .stepPolishHint: "Fixes punctuation and misheard words. Downloads once (~%@ GB).",
         .guideTitle: "Turn on Mynah in Privacy & Security → %@",
         .guideNotInList: "Not in the list? Click + below it, or drag this icon into the list.",
         .guideClose: "Close",
@@ -211,7 +211,6 @@ public enum L {
         .polishInstruction: "Polish instruction",
         .polishInstructionReset: "Reset to default",
         .polishInstructionCount: "%d / %d",
-        .polishInstructionHint: "Tells the model how to edit your text. The default only cleans it up (punctuation, fillers, repeats, misheard words) and keeps your style. If you change it, the model may also rephrase.",
         .polishSetupCopy: "Copy setup prompt",
         .polishSetupCopied: "Copied. Paste it into ChatGPT or Claude, answer the questions, paste the result here.",
         .durationUnderMinute: "< 1 min",
@@ -264,7 +263,7 @@ public enum L {
         .menuOpenLog: "Открыть лог",
         .menuCheckForUpdates: "Проверить обновления…",
         .menuGrantAccessibility: "Разрешить вставку (Универсальный доступ)…",
-        .menuPolishFailed: "Полировка не работает — см. Настройки → Общие",
+        .menuPolishFailed: "Полировка не работает",
         .menuResetError: "Сбросить ошибку",
         .menuQuit: "Выход",
         .errModel: "Модель: %@",
@@ -361,7 +360,7 @@ public enum L {
         .polishNoSpace: "Мало места на диске: нужно %@ ГБ свободных, есть %@ ГБ. Освободите место и нажмите «Повторить».",
         .polishRetry: "Повторить",
         .stepPolishTitle: "Модель полировки текста",
-        .stepPolishHint: "Исправляет пунктуацию и неверно распознанные слова перед вставкой. Скачивается один раз (~%@ ГБ).",
+        .stepPolishHint: "Исправляет пунктуацию и неверно распознанные слова. Скачивается один раз (~%@ ГБ).",
         .guideTitle: "Включите Mynah в Privacy & Security → %@",
         .guideNotInList: "Нет в списке? Нажмите + под ним или перетащите эту иконку в список.",
         .guideClose: "Закрыть",
@@ -371,7 +370,6 @@ public enum L {
         .polishInstruction: "Инструкция для полировки",
         .polishInstructionReset: "Сбросить",
         .polishInstructionCount: "%d / %d",
-        .polishInstructionHint: "Говорит модели, как править текст. По умолчанию она только чистит текст (пунктуация, слова-паразиты, повторы, неверно распознанные слова) и сохраняет стиль. Если вы измените инструкцию, модель сможет и перефразировать.",
         .polishSetupCopy: "Скопировать промпт для настройки",
         .polishSetupCopied: "Скопировано. Вставь в ChatGPT или Claude, ответь на вопросы, результат вставь сюда.",
         .durationUnderMinute: "< 1 мин",

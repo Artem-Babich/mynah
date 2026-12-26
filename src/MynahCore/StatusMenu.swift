@@ -17,6 +17,8 @@ public enum StatusMenu {
 
     public enum Action: Equatable, Sendable, CaseIterable {
         case settings, howToUse, openHistory, openLog, checkForUpdates, grantAccessibility, resetError, quit
+        /// «⚠️ Polish isn't working» under the status while the polish model failed (0.7.5): opens Settings → General.
+        case polishFailed
 
         public func title(_ language: AppLanguage = L.current) -> String {
             switch self {
@@ -28,8 +30,12 @@ public enum StatusMenu {
             case .grantAccessibility: return L.t(.menuGrantAccessibility, language)
             case .resetError: return L.t(.menuResetError, language)
             case .quit: return L.t(.menuQuit, language)
+            case .polishFailed: return "⚠️ " + L.t(.menuPolishFailed, language)
             }
         }
+
+        /// The Settings page the item opens (nil: not a Settings item).
+        public var opensPage: SettingsPage? { self == .polishFailed ? .general : nil }
 
         public var keyEquivalent: String {
             switch self {
@@ -62,7 +68,7 @@ public enum StatusMenu {
 
     public static func items(_ input: Input, _ language: AppLanguage = L.current) -> [Item] {
         var items: [Item] = [.info(input.status)]
-        if input.polishFailed { items.append(.info("⚠️ " + L.t(.menuPolishFailed, language))) }
+        if input.polishFailed { items.append(.action(.polishFailed)) }
         if let warning = input.hotkeyWarning { items.append(.info("⚠️ " + L.f(.hotkeyTaken, language, warning))) }
         items.append(.separator)
         if input.recent.isEmpty {

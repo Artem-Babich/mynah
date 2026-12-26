@@ -146,7 +146,14 @@ struct WelcomeView: View {
 
     /// The largest icon representation, downscaled — NSApp.applicationIconImage hands SwiftUI a tiny rep that looks pixelated.
     private static let appIcon: NSImage = {
-        if let url = Bundle.main.url(forResource: "AppIcon", withExtension: "icns"),
+        var bundled = Bundle.main.url(forResource: "AppIcon", withExtension: "icns")
+        #if DEBUG
+        // A debug binary from `swift build` has no bundle: take the repo's icon, so snapshots show the real one.
+        if bundled == nil, FileManager.default.fileExists(atPath: "resources/AppIcon.icns") {
+            bundled = URL(fileURLWithPath: "resources/AppIcon.icns")
+        }
+        #endif
+        if let url = bundled,
            let icns = NSImage(contentsOf: url),
            let best = icns.representations.max(by: { $0.pixelsWide < $1.pixelsWide }),
            let cg = best.cgImage(forProposedRect: nil, context: nil, hints: nil) {

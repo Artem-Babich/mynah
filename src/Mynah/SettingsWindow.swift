@@ -17,7 +17,9 @@ final class SettingsWindowController {
         self.history = history
     }
 
-    func show() {
+    /// `page`: open on that page (the menu's «⚠️ Polish isn't working» opens General); nil keeps the current one.
+    func show(page: SettingsPage? = nil) {
+        if let page { settings.page = page }
         if window == nil {
             let w = NSWindow(
                 contentRect: CGRect(x: 0, y: 0, width: 820, height: 600),
@@ -42,17 +44,16 @@ final class SettingsWindowController {
 private struct SettingsView: View {
     @ObservedObject var settings: SettingsModel
     @ObservedObject var history: HistoryModel
-    @State private var page: SettingsPage? = .home
 
     var body: some View {
         let lang = settings.settings.language
         NavigationSplitView {
-            List(SettingsPage.allCases, selection: $page) { page in
+            List(SettingsPage.allCases, selection: $settings.page) { page in
                 Label(page.title(lang), systemImage: page.icon).tag(page)
             }
             .navigationSplitViewColumnWidth(min: 190, ideal: 200, max: 240)
         } detail: {
-            SettingsPageView(page: page ?? .home, settings: settings, history: history)
+            SettingsPageView(page: settings.page ?? .home, settings: settings, history: history)
         }
         .environment(\.locale, lang.locale)
     }
@@ -356,8 +357,6 @@ private struct PolishSection: View {
             }
         } header: {
             Text(L.t(.textPolish, lang))
-        } footer: {
-            Text(L.t(.polishInstructionHint, lang)).font(.caption).foregroundStyle(.secondary)
         }
     }
 }

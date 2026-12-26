@@ -29,12 +29,13 @@ struct StatusMenuTests {
         #expect(!all.contains { $0.localizedCaseInsensitiveContains("polish") })
     }
 
-    @Test("when the polish model failed, a greyed warning under the status points to Settings → General")
+    @Test("when the polish model failed, a short «⚠️ Polish isn't working» item under the status opens Settings → General")
     func polishProblem() {
         let items = StatusMenu.items(StatusMenu.Input(status: "Ready", polishFailed: true), .en)
-        #expect(items.prefix(2) == [.info("Ready"), .info("⚠️ Text polish isn't working — see Settings → General")])
-        let ru = StatusMenu.items(StatusMenu.Input(status: "Готов", polishFailed: true), .ru)
-        #expect(ru[1] == .info("⚠️ Полировка не работает — см. Настройки → Общие"))
+        #expect(items.prefix(2) == [.info("Ready"), .action(.polishFailed)])
+        #expect(StatusMenu.Action.polishFailed.title(.en) == "⚠️ Polish isn't working")
+        #expect(StatusMenu.Action.polishFailed.title(.ru) == "⚠️ Полировка не работает")
+        #expect(StatusMenu.Action.polishFailed.opensPage == .general)
         #expect(!titles(StatusMenu.Input(status: "Ready")).contains { $0.hasPrefix("⚠️") })
     }
 

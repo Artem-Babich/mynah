@@ -585,6 +585,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .grantAccessibility: return #selector(openAccessibility)
         case .resetError: return #selector(clearError)
         case .quit: return #selector(quit)
+        case .polishFailed: return #selector(openPolishSettings)
         }
     }
 
@@ -613,6 +614,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func openSettings() { settingsWindow.show() }
+    @objc private func openPolishSettings() { settingsWindow.show(page: StatusMenu.Action.polishFailed.opensPage) }
 
     @objc private func openWelcome() { welcomeWindow.show() }
 

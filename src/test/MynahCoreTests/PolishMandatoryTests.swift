@@ -90,8 +90,8 @@ struct PolishMandatoryTests {
         #expect(OnboardingChecklist.polishTitle(.en) == "Text polish model")
         #expect(OnboardingChecklist.polishTitle(.ru) == "Модель полировки текста")
         let s = checklist(.downloading(0.4))
-        #expect(s.polishHint(.en) == "Fixes punctuation and misheard words before pasting. Downloads once (~2.5 GB).")
-        #expect(s.polishHint(.ru) == "Исправляет пунктуацию и неверно распознанные слова перед вставкой. Скачивается один раз (~2,5 ГБ).")
+        #expect(s.polishHint(.en) == "Fixes punctuation and misheard words. Downloads once (~2.5 GB).")
+        #expect(s.polishHint(.ru) == "Исправляет пунктуацию и неверно распознанные слова. Скачивается один раз (~2,5 ГБ).")
         #expect(checklist(.ready).polishHint(.en) == s.polishHint(.en))
         #expect(s.polishStep == .inProgress(0.4))
     }
