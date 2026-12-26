@@ -1,13 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// User story (0.7.3, R42/R58): polish is on from the start. On a fresh install the Welcome window's
-// step 3 shows two downloads: the speech model first (I can dictate as soon as it is ready) and right
-// after it «Text polish model (2.5 GB)». Until the polish model is ready the text is pasted unpolished.
-// If its download fails, the row says why and offers «Retry»; nothing else is blocked. If my disk is
-// almost full, the row says so and does not start. «Skip» turns polish off and cancels the download in
-// one click. Settings → General shows the same progress, error and «Retry».
-// When I update from 0.7.0–0.7.2: if I had turned polish off myself, it stays off; if I never touched it,
-// it is now on and the model downloads in the background (menu and Settings show progress), without
-// showing the Welcome window again. On Intel Macs there is no polish row.
+// User story (0.7.3, R42/R58; 0.7.4: no switch, no «Skip», an item of its own): polish is on from the start.
+// On a fresh install the Welcome window shows two downloads: the speech model first (I can dictate as soon as
+// it is ready) and right after it the «Text polish model» item. Until the polish model is ready the text is
+// pasted unpolished. If its download fails, the item says why and offers «Retry»; nothing else is blocked. If
+// my disk is almost full, the item says so and does not start. Settings → General shows the same progress,
+// error and «Retry». On Intel Macs there is no polish item.
 
 import Foundation
 import Testing
@@ -25,47 +22,7 @@ struct PolishDefaultTests {
     }
 
     // MARK: settings migration
-
-    @Test("a settings file from 0.7.0–0.7.2 with polish off and no polish model on disk (switch never used) turns polish on")
-    func oldDefaultOffBecomesOn() throws {
-        var s = SettingsStore(fileURL: try file(#"{"textPolish":false,"soundTheme":"soft"}"#)).settings
-        #expect(s.resolveOldPolishDefault(modelInstalled: false) == true)
-        #expect(s.textPolish == true)
-        #expect(s.soundTheme == .soft)
-    }
-
-    @Test("a settings file from 0.7.0–0.7.2 with polish off but the model on disk (it was on, then turned off) keeps polish off")
-    func oldExplicitOffKept() throws {
-        var s = SettingsStore(fileURL: try file(#"{"textPolish":false}"#)).settings
-        #expect(s.resolveOldPolishDefault(modelInstalled: true) == true)
-        #expect(s.textPolish == false)
-    }
-
-    @Test("an old file with polish on keeps it on")
-    func oldOnKept() throws {
-        var s = SettingsStore(fileURL: try file(#"{"textPolish":true}"#)).settings
-        #expect(s.resolveOldPolishDefault(modelInstalled: false) == false)
-        #expect(s.textPolish == true)
-    }
-
-    @Test("after 0.7.3 saved the settings once, polish turned off stays off on the next launch, model on disk or not")
-    func newFileOffIsTheUsersChoice() throws {
-        let url = try file(#"{"textPolish":false}"#)
-        let store = SettingsStore(fileURL: url)
-        var s = store.settings
-        _ = s.resolveOldPolishDefault(modelInstalled: true)
-        try store.update(s)
-        var reopened = SettingsStore(fileURL: url).settings
-        #expect(reopened.resolveOldPolishDefault(modelInstalled: false) == false)
-        #expect(reopened.textPolish == false)
-    }
-
-    @Test("a fresh install needs no migration: polish is simply on")
-    func freshInstall() {
-        var s = AppSettings()
-        #expect(s.resolveOldPolishDefault(modelInstalled: false) == false)
-        #expect(s.textPolish == true)
-    }
+    // 0.7.4: polish has no switch, so the 0.7.3 migration of an old «off» is gone (PolishMandatoryTests.noSwitch).
 
     // MARK: when the download starts
 
@@ -102,8 +59,8 @@ struct PolishDefaultTests {
         #expect(PolishState.waiting.detail(.en) == "Starts after the speech model")
         #expect(PolishState.waiting.detail(.ru) == "Начнётся после модели распознавания")
         let noSpace = PolishState.noSpace(needed: 3_997_281_120, available: 1_230_000_000)
-        #expect(noSpace.detail(.en) == "Not enough disk space: needs 4.0 GB free, 1.2 GB available")
-        #expect(noSpace.detail(.ru) == "Мало места на диске: нужно 4,0 ГБ свободных, есть 1,2 ГБ")
+        #expect(noSpace.detail(.en) == "Not enough disk space: needs 4.0 GB free, 1.2 GB available. Free up space and click Retry.")
+        #expect(noSpace.detail(.ru) == "Мало места на диске: нужно 4,0 ГБ свободных, есть 1,2 ГБ. Освободите место и нажмите «Повторить».")
     }
 
     @Test("«Retry» is offered after a failed download or a full disk, not while downloading or ready")
@@ -123,18 +80,10 @@ struct PolishDefaultTests {
         OnboardingChecklist(microphone: .granted, accessibility: true, model: speech, polish: polish)
     }
 
-    @Test("step 3 has a «Text polish model (2.5 GB)» row under the speech model")
-    func polishRowTitle() {
-        #expect(OnboardingChecklist.polishTitle(.en) == "Text polish model (2.5 GB)")
-        #expect(OnboardingChecklist.polishTitle(.ru) == "Модель полировки текста (2,5 ГБ)")
-    }
-
-    @Test("the polish row shows download progress and can be skipped while downloading")
+    @Test("the polish item shows download progress")
     func downloadingRow() {
         let s = checklist(.downloading(0.4))
         #expect(s.polishStep == .inProgress(0.4))
-        #expect(s.polishCanSkip)
-        #expect(s.polishHint(.en) == "Until it is ready, text is pasted without polish.")
     }
 
     @Test("dictation can be tried as soon as the speech model is ready, while the polish model is still downloading")
@@ -148,26 +97,13 @@ struct PolishDefaultTests {
         let s = checklist(.failed("HTTP 500"))
         #expect(s.polishStep == .failed("HTTP 500"))
         #expect(s.polishHint(.en).contains("HTTP 500"))
-        #expect(s.polishCanSkip)
         #expect(s.canTry)
     }
 
-    @Test("a ready polish model shows ✅ and no «Skip»")
+    @Test("a ready polish model shows ✅")
     func readyRow() {
         let s = checklist(.ready)
         #expect(s.polishStep == .done)
-        #expect(!s.polishCanSkip)
-    }
-
-    @Test("after «Skip» the row says polish is off and where to turn it on")
-    func skippedRow() {
-        let s = checklist(.off)
-        #expect(s.polishStep == .active)
-        #expect(!s.polishCanSkip)
-        #expect(s.polishHint(.en) == "Off. You can turn it on in Settings → General.")
-        #expect(s.polishHint(.ru) == "Выключена. Включить можно в Настройках → Общие.")
-        #expect(L.t(.polishSkip, .en) == "Skip")
-        #expect(L.t(.polishSkip, .ru) == "Не нужна")
     }
 
     @Test("on an Intel Mac there is no polish row")
@@ -186,9 +122,4 @@ struct PolishDefaultTests {
         #expect(L.downloadError(other, .en) == "HTTP 500")
     }
 
-    @Test("Settings → General names the polish model size the same way as Welcome (2.5 GB)")
-    func sameSizeInSettings() {
-        #expect(L.f(.textPolishHint, .en, L.gigabytes(Int64(PolishModel.file.compressedBytes), .en)).contains("2.5 GB"))
-        #expect(L.f(.textPolishHint, .ru, L.gigabytes(Int64(PolishModel.file.compressedBytes), .ru)).contains("2,5 ГБ"))
-    }
 }

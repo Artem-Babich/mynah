@@ -60,6 +60,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Polish passes over the live text while dictating (R58); only with polish on and the model ready.
     private var livePolish: LivePolishLoop?
     private var livePolishPasses = 0
+    /// This dictation recognized and polished in pieces while recording (0.7.4).
+    private var pipeline: DictationPipeline?
+    /// The bar: text recognized and polished in pieces so far, and the live stream's latest text.
+    private var committedText = ""
+    private var streamText = ""
     /// Media was handed to MediaController for this recording (setting is read once at start).
     private var mediaEngaged = false
     /// Always-on hotkeys that another app already owns.
@@ -126,14 +131,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             .store(in: &cancellables)
         settingsModel.retryPolish = { [weak self] in self?.polish.retry() }
-        // Text polish (R58): the switch downloads/loads or cancels/unloads the model.
-        settingsModel.$settings
-            .map(\.textPolish)
-            .removeDuplicates()
-            .sink { [weak self] enabled in
-                DispatchQueue.main.async { self?.polish.apply(enabled: enabled) }
-            }
-            .store(in: &cancellables)
+        settingsModel.retrySpeechModel = { [weak self] in
+            guard let self, case .error(.model, _) = self.status else { return }
+            self.switchModel(to: self.activeModel)  // a fresh engine, downloading again from where it can
+        }
+        // Text polish (R58) is always on (0.7.4): the model downloads after the speech model and loads.
+        DispatchQueue.main.async { [weak self] in self?.polish.apply(enabled: true) }
         // The polish instruction (R58): evaluated ahead once typing pauses.
         settingsModel.$settings
             .map(\.polishStyle)
@@ -292,6 +295,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             _ = gesture.cancel()
             return
         }
+        pipeline = makePipeline()
         startLivePreview()
         do {
             try recorder.start(deviceUID: settings.inputDeviceUID)
@@ -308,6 +312,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } catch {
             _ = gesture.cancel()
             endLivePreview()
+            pipeline?.cancel()
+            pipeline = nil
             Log.info("recording failed: \(error)")
             status = .error(.microphone, error.localizedDescription)
         }
@@ -325,21 +331,50 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return false
     }
 
-    /// Live text + level meter in the bar. The pasted text still comes from the batch pass. With polish on, the
-    /// bar shows the live text polished (after the cleanup and the Dictionary, like the pasted text).
+    /// Recognizes and polishes the dictation in pieces at pauses while recording (R58, 0.7.4), so at stop only the
+    /// speech after the last pause is left.
+    private func makePipeline() -> DictationPipeline {
+        let engine = engine
+        let replacements = settings.replacements
+        let polisher = polish.polisher
+        let style = settings.polishStyle
+        let pipeline = DictationPipeline(
+            transcribe: { try await engine.transcribe(samples: $0) },
+            prepare: { raw in
+                TranscriptCleaner.clean(raw).flatMap { TranscriptCleaner.clean(VocabularyReplacer.apply($0, replacements)) }
+            },
+            polish: { [controller = polish] text in
+                let enabled = await controller.state == .ready
+                return await PolishStep.run(text, enabled: enabled, protected: replacements.map(\.to),
+                                            allowStyleChanges: style.allowStyleChanges) {
+                    try await polisher.polish($0, style: style)
+                }
+            })
+        pipeline.onProgress = { [weak self] committed, _ in
+            guard let self, self.status == .recording else { return }
+            self.committedText = committed
+            self.showLive()
+        }
+        return pipeline
+    }
+
+    /// Live text + level meter in the bar: the pieces recognized and polished so far, then the live stream's newer
+    /// words (polished on the fly when polish is on: only these words, not the whole dictation).
     private func startLivePreview() {
         let showBar = settings.recordingWindow == .bar
         let replacements = settings.replacements
         livePolish = nil
         livePolishPasses = 0
-        if showBar, settings.textPolish, polish.state == .ready {
+        committedText = ""
+        streamText = ""
+        if showBar, polish.state == .ready {
             let polisher = polish.polisher
             let style = settings.polishStyle
             livePolish = LivePolishLoop(
                 protected: replacements.map(\.to),
                 allowStyleChanges: style.allowStyleChanges,
                 polish: { try await polisher.polish($0, style: style) },
-                show: { [weak self] text in self?.overlay.state.text = text },
+                show: { [weak self] tail in self?.showBar(tail) },
                 busy: { [weak self] running in
                     self?.overlay.state.polishing = running
                     if running { self?.livePolishPasses += 1 }
@@ -348,22 +383,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let session = showBar ? liveStarter?({ [weak self] text in
             Task { @MainActor in
                 guard let self, self.status == .recording, !text.isEmpty else { return }
-                if let live = self.livePolish {
-                    let processed = TranscriptCleaner.clean(text)
-                        .flatMap { TranscriptCleaner.clean(VocabularyReplacer.apply($0, replacements)) }
-                    if let processed { live.update(processed) }
-                } else {
-                    self.overlay.state.text = text
-                }
+                self.streamText = TranscriptCleaner.clean(text)
+                    .flatMap { TranscriptCleaner.clean(VocabularyReplacer.apply($0, replacements)) } ?? ""
+                self.showLive()
             }
         }) : nil
         liveSession = session
-        guard showBar else { return }
+        let pipeline = pipeline
         recorder.onChunk = { [weak self] buffer, chunk in
             session?.feed(buffer)
-            let level = AudioLevel.normalized(samples: Array(chunk))
-            Task { @MainActor in self?.overlay.state.level = level }
+            let samples = Array(chunk)
+            let level = showBar ? AudioLevel.normalized(samples: samples) : 0
+            // In order, on the main thread (Task order is not guaranteed).
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    pipeline?.append(samples)
+                    if showBar { self?.overlay.state.level = level }
+                }
+            }
         }
+    }
+
+    /// The stream's words after the pieces already recognized go to the live polish loop (or straight to the bar).
+    private func showLive() {
+        let tail = LiveTranscript.tail(afterWords: pipeline?.recognizedWords ?? [], in: streamText)
+        if let live = livePolish, !tail.isEmpty { live.update(tail) } else { showBar(tail) }
+    }
+
+    private func showBar(_ tail: String) {
+        overlay.state.text = [committedText, tail].filter { !$0.isEmpty }.joined(separator: " ")
     }
 
     private func endLivePreview() {
@@ -381,6 +429,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func cancelRecording() {
         _ = recorder.stop()
+        pipeline?.cancel()
+        pipeline = nil
         releaseMedia()
         endLivePreview()
         livePolish = nil
@@ -392,16 +442,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func stopRecording(send: Bool) {
+        let stoppedAt = Date()
         let samples = recorder.stop()
+        let pipeline = pipeline
+        self.pipeline = nil
         releaseMedia()
         endLivePreview()
         unregisterRecordingHotkeys()
-        let live = livePolish
         livePolish = nil
         let targetApp = NSWorkspace.shared.frontmostApplication
         let duration = RecordingPolicy.duration(sampleCount: samples.count, sampleRate: SpeechEngines.sampleRate)
         Log.info(String(format: "recording stop %.2fs send=%@", duration, send ? "yes" : "no"))
-        guard policy.shouldTranscribe(sampleCount: samples.count, sampleRate: SpeechEngines.sampleRate) else {
+        guard let pipeline, policy.shouldTranscribe(sampleCount: samples.count, sampleRate: SpeechEngines.sampleRate) else {
+            pipeline?.cancel()
             overlay.hide()
             status = .ready
             return
@@ -409,65 +462,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         SoundPlayer.play(.stop, settings: settings)
         overlay.showTranscribing()
         status = .transcribing
-        Task { await transcribe(samples, duration: duration, send: send, targetApp: targetApp, live: live) }
+        Task { await transcribe(pipeline, samples, duration: duration, send: send, targetApp: targetApp, stoppedAt: stoppedAt) }
     }
 
     private func transcribe(
-        _ samples: [Float], duration: TimeInterval, send: Bool, targetApp: NSRunningApplication?, live: LivePolishLoop?
+        _ pipeline: DictationPipeline, _ samples: [Float], duration: TimeInterval, send: Bool,
+        targetApp: NSRunningApplication?, stoppedAt: Date
     ) async {
-        let raw: String
         overlay.state.recognizing = true
         defer { overlay.state.recognizing = false }
+        let result: DictationPipeline.Result
         do {
-            let t0 = Date()
-            raw = try await engine.transcribe(samples: samples)
-            overlay.state.recognizing = false
-            Log.info(String(format: "transcribed %.2fs audio in %.2fs, %d chars", duration, Date().timeIntervalSince(t0), raw.count))
+            result = try await pipeline.finish(samples)
         } catch {
             Log.info("transcription failed: \(error)")
             overlay.hide()
             status = .error(.transcription, error.localizedDescription)
             return
         }
-        guard let cleaned = TranscriptCleaner.clean(raw),
-              let recognized = TranscriptCleaner.clean(VocabularyReplacer.apply(cleaned, settings.replacements))
-        else {
-            overlay.hide()
+        // R58: the text before pasting, after vocabulary replacements (so the model sees the user's terms and the
+        // guard keeps them); while the model is not ready the recognized text is pasted.
+        Log.info(String(
+            format: "stop→text %.2fs for %.1fs audio, %d chars: silence cut %.1fs, recognition after stop %.2fs "
+                + "(%d pieces while recording%@), polish %@ after stop %.2fs: reused %d chars, new %d chars, live passes %d",
+            Date().timeIntervalSince(stoppedAt), duration, result.text.count, result.trimmed, result.sttSeconds,
+            result.piecesBeforeStop, result.fallback ? ", one-pass fallback" : "", result.outcome.rawValue, result.polishSeconds,
+            result.reusedChars, result.newChars, livePolishPasses))
+        overlay.hide()
+        guard !result.text.isEmpty else {
             status = .ready
             return
         }
-        // R58: the final text, right before pasting, after vocabulary replacements (so the model sees the user's
-        // terms and the guard keeps them); while the model is not ready the recognized text is pasted at once. When it
-        // is exactly the text the last live pass polished, that result is pasted without running the model again.
-        let polisher = polish.polisher
-        let t1 = Date()
-        if live != nil { Log.info("live polish: \(livePolishPasses) passes") }
-        let polished: (text: String, outcome: PolishOutcome)
-        if settings.textPolish, let reused = live?.reuse(for: recognized) {
-            polished = reused
-            Log.info("polish \(reused.outcome.rawValue): reused the live pass")
-        } else {
-            let enabled = settings.textPolish && polish.state == .ready
-            if settings.textPolish, !enabled { Log.info("polish skipped: model \(polish.state)") }
-            overlay.state.polishing = enabled
-            let style = settings.polishStyle
-            polished = await PolishStep.run(recognized, enabled: enabled, protected: settings.replacements.map(\.to),
-                                            allowStyleChanges: style.allowStyleChanges) {
-                try await polisher.polish($0, style: style)
-            }
-            overlay.state.polishing = false
-            if polished.outcome != .off {
-                Log.info(String(format: "polish %@ in %.2fs", polished.outcome.rawValue, Date().timeIntervalSince(t1)))
-            }
-        }
-        overlay.hide()
-        let text = polished.text
+        let text = result.text
         let pasted = Paster.paste(text, pressReturn: send)
+        Log.info(String(format: "stop→paste %.2fs", Date().timeIntervalSince(stoppedAt)))
         if !pasted { Log.info("no accessibility — text left on clipboard") }
         historyModel.add(HistoryEntry(
             date: Date(), text: text, audioDuration: duration,
             appBundleID: targetApp?.bundleIdentifier, appName: targetApp?.localizedName,
-            unpolishedText: polished.outcome == .polished && text != recognized ? recognized : nil))
+            unpolishedText: result.outcome == .polished && text != result.recognized ? result.recognized : nil))
         status = pasted ? .ready : .error(.accessibility, "")
     }
 
@@ -511,50 +544,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        menu.addItem(withTitle: statusText, action: nil, keyEquivalent: "").isEnabled = false
-        if let hotkeyWarning {
-            menu.addItem(withTitle: "⚠️ " + L.f(.hotkeyTaken, L.current, hotkeyWarning), action: nil, keyEquivalent: "")
-                .isEnabled = false
-        }
-        menu.addItem(.separator())
-
-        let recent = historyModel.entries.prefix(10)
-        if recent.isEmpty {
-            menu.addItem(withTitle: L.t(.historyEmpty), action: nil, keyEquivalent: "").isEnabled = false
-        } else {
-            menu.addItem(withTitle: L.t(.recentHeader), action: nil, keyEquivalent: "").isEnabled = false
-            for entry in recent {
-                let title = entry.text.count > 60 ? String(entry.text.prefix(60)) + "…" : entry.text
-                let item = NSMenuItem(title: title, action: #selector(copyEntry(_:)), keyEquivalent: "")
-                item.target = self
-                item.representedObject = entry.text
-                item.toolTip = entry.text
-                menu.addItem(item)
-            }
-        }
-        menu.addItem(.separator())
-        menu.addItem(modelMenuItem())
-        menu.addItem(polishMenuItem())
-        if settingsModel.polishState.canRetry { addItem(menu, L.t(.menuRetryPolish), #selector(retryPolish)) }
-        addItem(menu, L.t(.menuSettings), #selector(openSettings), key: ",")
-        addItem(menu, L.t(.menuHowToUse), #selector(openWelcome))
-        addItem(menu, L.t(.menuOpenHistory), #selector(openHistory))
-        addItem(menu, L.t(.menuOpenLog), #selector(openLog))
-        let updates = NSMenuItem(title: L.t(.menuCheckForUpdates), action: #selector(Updater.checkForUpdates(_:)), keyEquivalent: "")
-        updates.target = updater
-        menu.addItem(updates)
-        if !Paster.isTrusted {
-            addItem(menu, L.t(.menuGrantAccessibility), #selector(openAccessibility))
-        }
-        if case .error = status { addItem(menu, L.t(.menuResetError), #selector(clearError)) }
-        menu.addItem(.separator())
-        addItem(menu, L.t(.menuQuit), #selector(quit), key: "q")
+        var hasError = false
+        if case .error = status { hasError = true }
+        let input = StatusMenu.Input(
+            status: statusText, hotkeyWarning: hotkeyWarning, recent: historyModel.entries.prefix(10).map(\.text),
+            accessibilityTrusted: Paster.isTrusted, hasError: hasError, polishFailed: polish.state.canRetry)
+        for item in StatusMenu.items(input) { menu.addItem(menuItem(item)) }
     }
 
-    private func addItem(_ menu: NSMenu, _ title: String, _ action: Selector, key: String = "") {
-        let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
-        item.target = self
-        menu.addItem(item)
+    private func menuItem(_ item: StatusMenu.Item) -> NSMenuItem {
+        switch item {
+        case .info(let text):
+            let info = NSMenuItem(title: text, action: nil, keyEquivalent: "")
+            info.isEnabled = false
+            return info
+        case .separator:
+            return .separator()
+        case .recent(let title, let text):
+            let recent = NSMenuItem(title: title, action: #selector(copyEntry(_:)), keyEquivalent: "")
+            recent.target = self
+            recent.representedObject = text
+            recent.toolTip = text
+            return recent
+        case .speechModel:
+            return modelMenuItem()
+        case .action(let action):
+            let entry = NSMenuItem(title: action.title(), action: selector(action), keyEquivalent: action.keyEquivalent)
+            entry.target = action == .checkForUpdates ? updater : self
+            return entry
+        }
+    }
+
+    private func selector(_ action: StatusMenu.Action) -> Selector {
+        switch action {
+        case .settings: return #selector(openSettings)
+        case .howToUse: return #selector(openWelcome)
+        case .openHistory: return #selector(openHistory)
+        case .openLog: return #selector(openLog)
+        case .checkForUpdates: return #selector(Updater.checkForUpdates(_:))
+        case .grantAccessibility: return #selector(openAccessibility)
+        case .resetError: return #selector(clearError)
+        case .quit: return #selector(quit)
+        }
     }
 
     /// «Speech model» submenu: the chosen model is checked (R47).
@@ -570,23 +601,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         item.submenu = submenu
         return item
-    }
-
-    /// «Text polish» (R58): checked when on; shows download progress or why it is unavailable.
-    private func polishMenuItem() -> NSMenuItem {
-        let state = settingsModel.polishState
-        let title = [L.t(.textPolish), state.detail(L.current)].compactMap { $0 }.joined(separator: " — ")
-        // No action = greyed out (the menu enables every item whose target handles its action).
-        let item = NSMenuItem(title: title, action: state == .unsupported ? nil : #selector(togglePolish), keyEquivalent: "")
-        item.target = self
-        item.state = settings.textPolish && state != .unsupported ? .on : .off
-        return item
-    }
-
-    @objc private func retryPolish() { polish.retry() }
-
-    @objc private func togglePolish() {
-        settingsModel.settings.textPolish.toggle()  // saved; the settings observer loads or unloads the model
     }
 
     @objc private func selectModel(_ sender: NSMenuItem) {

@@ -13,7 +13,7 @@ public struct OnboardingChecklist: Equatable, Sendable {
     public var model: ModelStatus
     /// The model step 3 is about (the `speechModel` setting, R53).
     public private(set) var speechModel: SpeechModel
-    /// The text polish model, step 3's second row (0.7.3); the same state Settings and the menu show.
+    /// The text polish model, the 4th item (0.7.4); the same state Settings → General shows.
     public var polish: PolishState
 
     public init(microphone: PermissionStatus, accessibility: Bool, model: ModelStatus,
@@ -55,17 +55,17 @@ public struct OnboardingChecklist: Equatable, Sendable {
         }
     }
 
-    /// «Text polish model (2.5 GB)».
-    public static func polishTitle(_ language: AppLanguage) -> String {
-        L.f(.stepPolishTitle, language, L.gigabytes(Int64(PolishModel.file.compressedBytes), language))
-    }
+    /// A failed speech model download offers «Retry» in Welcome (0.7.4).
+    public var modelCanRetry: Bool { if case .failed = model { return true } else { return false } }
 
-    /// nil = no polish row (Intel Macs). Never blocks the other steps or «try it».
+    /// The 4th item (0.7.4): «Text polish model».
+    public static func polishTitle(_ language: AppLanguage) -> String { L.t(.stepPolishTitle, language) }
+
+    /// nil = no polish item (Intel Macs). Never blocks the other steps or «try it».
     public var polishStep: StepState? {
         switch polish {
         case .unsupported: return nil
-        case .off: return .active  // skipped: offers «Turn on»
-        case .waiting: return .inProgress(0)
+        case .off, .waiting: return .inProgress(0)  // .off: only for a moment at launch (polish has no switch)
         case .downloading(let p): return .inProgress(p)
         case .loading: return .inProgress(1)
         case .ready: return .done
@@ -74,20 +74,13 @@ public struct OnboardingChecklist: Equatable, Sendable {
         }
     }
 
+    /// What it does and its size, like the speech model's item; while waiting for the speech model, an error or a full
+    /// disk: that instead.
     public func polishHint(_ language: AppLanguage) -> String {
         switch polish {
-        case .off: return L.t(.stepPolishOff, language)
-        case .ready: return L.t(.stepPolishReady, language)
-        case .downloading: return L.t(.stepPolishHint, language)
-        case .waiting, .loading, .failed, .noSpace, .unsupported: return polish.detail(language) ?? ""
-        }
-    }
-
-    /// «Skip» turns polish off and cancels the download in one click.
-    public var polishCanSkip: Bool {
-        switch polish {
-        case .off, .ready, .unsupported: return false
-        default: return true
+        case .waiting, .failed, .noSpace: return polish.detail(language) ?? ""
+        case .off, .downloading, .loading, .ready, .unsupported:
+            return L.f(.stepPolishHint, language, L.gigabytes(Int64(PolishModel.file.compressedBytes), language))
         }
     }
 

@@ -162,6 +162,7 @@ struct WelcomeView: View {
 
     var body: some View {
         let list = model.checklist(settings.settings.speechModel, polish: settings.polishState)
+        VStack(spacing: 0) {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 HStack(spacing: 16) {
@@ -198,7 +199,11 @@ struct WelcomeView: View {
                     }
                     Divider()
                     StepRow(number: 3, title: L.t(.stepModelTitle, lang), hint: list.modelHint(lang),
-                            state: list.modelStep, lang: lang) { EmptyView() }
+                            state: list.modelStep, lang: lang, hintIsError: list.modelStep.isFailed) {
+                        if list.modelCanRetry {
+                            Button(L.t(.polishRetry, lang)) { settings.retrySpeechModel() }
+                        }
+                    }
                     Picker(L.t(.speechModel, lang), selection: modelChoice(list)) {
                         ForEach(OnboardingChecklist.modelChoices, id: \.self) { choice in
                             Text(choice.choiceLabel(lang)).tag(choice)
@@ -206,14 +211,15 @@ struct WelcomeView: View {
                     }
                     .padding(.leading, 38)
                     .padding(.bottom, 14)
-                    // Step 3's second download (0.7.3): right after the speech model; never blocks dictation.
+                    // 0.7.4: the polish model is an item of its own, downloaded after the speech model; never blocks
+                    // dictation. No item on Intel Macs.
                     if let step = list.polishStep {
-                        Divider().padding(.leading, 38)
-                        PolishModelRow(list: list, step: step, lang: lang,
-                                       onSkip: { settings.settings.textPolish = false },
-                                       onTurnOn: { settings.settings.textPolish = true },
-                                       onRetry: { settings.retryPolish() })
-                            .padding(.leading, 38)
+                        Divider()
+                        StepRow(number: 4, title: OnboardingChecklist.polishTitle(lang), hint: list.polishHint(lang),
+                                state: step, lang: lang, hintIsError: list.polish.canRetry,
+                                progress: polishProgress(list.polish)) {
+                            Button(L.t(.polishRetry, lang)) { settings.retryPolish() }
+                        }
                     }
                 }
                 .padding(.horizontal, 16)
@@ -246,19 +252,32 @@ struct WelcomeView: View {
                         }
                     }
                 }
-
-                HStack {
-                    Button(L.t(.welcomeOpenSettings, lang), action: onOpenSettings)
-                    Spacer()
-                    // Finish only once both permissions are granted (the window's close button still works).
-                    Button(L.t(.welcomeFinish, lang), action: onFinish)
-                        .keyboardShortcut(.defaultAction)
-                        .disabled(list.microphoneStep != .done || list.accessibilityStep != .done)
-                }
             }
             .padding(28)
         }
+        // Always visible, below the scrolling content.
+        Divider()
+        HStack {
+            Button(L.t(.welcomeOpenSettings, lang), action: onOpenSettings)
+            Spacer()
+            // Finish only once both permissions are granted (the window's close button still works).
+            Button(L.t(.welcomeFinish, lang), action: onFinish)
+                .keyboardShortcut(.defaultAction)
+                .disabled(list.microphoneStep != .done || list.accessibilityStep != .done)
+        }
+        .padding(.horizontal, 28)
+        .padding(.vertical, 14)
+        }
         .frame(width: 600, height: 780)
+    }
+
+    /// The polish item's trailing side: a bar while downloading, a spinner while loading, nothing while waiting.
+    private func polishProgress(_ state: PolishState) -> StepProgress {
+        switch state {
+        case .downloading: return .bar
+        case .loading: return .spinner
+        default: return .none
+        }
     }
 
     /// Writes the same `speechModel` setting as the menu and Settings; the app then loads that model (R53).
@@ -274,12 +293,22 @@ struct WelcomeView: View {
     }
 }
 
+enum StepProgress { case bar, spinner, none }
+
+private extension StepState {
+    var isFailed: Bool { if case .failed = self { return true } else { return false } }
+}
+
+/// One checklist item: a status badge (number, ✅ or ⚠️), title and hint, and Done / progress / its button on the
+/// right. A failed item shows its button too («Retry» for the speech and polish models).
 private struct StepRow<Action: View>: View {
     let number: Int
     let title: String
     let hint: String
     let state: StepState
     let lang: AppLanguage
+    var hintIsError = false
+    var progress: StepProgress = .bar
     @ViewBuilder let action: () -> Action
 
     var body: some View {
@@ -287,7 +316,9 @@ private struct StepRow<Action: View>: View {
             badge
             VStack(alignment: .leading, spacing: 3) {
                 Text(title).font(.system(size: 14, weight: .semibold))
-                Text(hint).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(hint).font(.caption)
+                    .foregroundStyle(hintIsError ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)
             trailing
@@ -296,7 +327,12 @@ private struct StepRow<Action: View>: View {
         .opacity(state == .locked ? 0.5 : 1)
     }
 
-    @ViewBuilder private var badge: some View {
+    /// Fixed width, so the title does not move when the number turns into ✅ or ⚠️.
+    private var badge: some View {
+        badgeIcon.frame(width: 28)
+    }
+
+    @ViewBuilder private var badgeIcon: some View {
         switch state {
         case .done:
             Image(systemName: "checkmark.circle.fill").font(.system(size: 24)).foregroundStyle(.green)
@@ -314,78 +350,21 @@ private struct StepRow<Action: View>: View {
         switch state {
         case .done:
             Text(L.t(.stepDone, lang)).foregroundStyle(.green)
-        case .active:
+        case .active, .failed:
             action()
         case .inProgress(let p):
-            HStack(spacing: 8) {
-                ProgressView(value: p).frame(width: 110)
-                Text("\(Int(p * 100))%").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-            }
-        case .locked, .failed:
-            EmptyView()
-        }
-    }
-}
-
-/// «Text polish model (2.5 GB)»: progress, ✅, error with «Retry», or «off» with «Turn on»; «Skip» while it is
-/// not ready turns polish off and cancels the download in one click.
-private struct PolishModelRow: View {
-    let list: OnboardingChecklist
-    let step: StepState
-    let lang: AppLanguage
-    let onSkip: () -> Void
-    let onTurnOn: () -> Void
-    let onRetry: () -> Void
-
-    var body: some View {
-        HStack(alignment: .center, spacing: 12) {
-            badge
-            VStack(alignment: .leading, spacing: 3) {
-                Text(OnboardingChecklist.polishTitle(lang)).font(.system(size: 13, weight: .semibold))
-                Text(list.polishHint(lang)).font(.caption)
-                    .foregroundStyle(list.polish.canRetry ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
-                    .fixedSize(horizontal: false, vertical: true)
-                if list.polishCanSkip {
-                    Button(L.t(.polishSkip, lang), action: onSkip).buttonStyle(.link).font(.caption)
-                        .accessibilityLabel("\(L.t(.polishSkip, lang)): \(OnboardingChecklist.polishTitle(lang))")
+            switch progress {
+            case .bar:
+                HStack(spacing: 8) {
+                    ProgressView(value: p).frame(width: 110).accessibilityLabel(title)
+                    Text("\(Int(p * 100))%").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 }
+            case .spinner:
+                ProgressView().controlSize(.small)
+            case .none:
+                EmptyView()
             }
-            Spacer(minLength: 8)
-            trailing
-        }
-        .padding(.vertical, 12)
-    }
-
-    @ViewBuilder private var badge: some View {
-        switch step {
-        case .done:
-            Image(systemName: "checkmark.circle.fill").font(.system(size: 20)).foregroundStyle(.green)
-        case .failed:
-            Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 18)).foregroundStyle(.orange)
-        default:
-            Image(systemName: "sparkles").font(.system(size: 16)).foregroundStyle(Color.accentColor)
-                .frame(width: 20).accessibilityHidden(true)
-        }
-    }
-
-    @ViewBuilder private var trailing: some View {
-        switch (step, list.polish) {
-        case (.done, _):
-            Text(L.t(.stepDone, lang)).foregroundStyle(.green)
-        case (_, .waiting):
-            EmptyView()
-        case (_, .loading):
-            ProgressView().controlSize(.small)
-        case (.inProgress(let p), _):
-            HStack(spacing: 8) {
-                ProgressView(value: p).frame(width: 110).accessibilityLabel(L.t(.polishProgressLabel, lang))
-                Text("\(Int(p * 100))%").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-            }
-        case (.failed, _):
-            Button(L.t(.polishRetry, lang), action: onRetry)
-        case (.active, _):
-            Button(L.t(.polishTurnOn, lang), action: onTurnOn)
-        case (.locked, _):
+        case .locked:
             EmptyView()
         }
     }

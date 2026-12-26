@@ -47,6 +47,7 @@ public enum L {
         case loadingModel, loadingModelPercent, ready, readyNoHotkey, tapOrHold, holdOnly, recording, transcribing
         case hotkeyTaken, historyEmpty, recentHeader
         case menuSettings, menuOpenHistory, menuOpenLog, menuCheckForUpdates, menuGrantAccessibility, menuResetError, menuQuit
+        case menuPolishFailed
         case errModel, errMicrophone, errNoAccessibility, errTranscription, errModelNotLoaded
         case errNoMicrophone, errAudioConversion
         // hidden main menu
@@ -71,15 +72,15 @@ public enum L {
         case errDownloadChecksum, errDownloadArchive, modelChoice
         case recognitionLanguages, recognitionLanguagesHint
         // text polish (R58)
-        case textPolish, textPolishHint, polishDownloading, polishLoading, polishFailed, polishUnsupported, polishCancelDownload
+        case textPolish, polishDownloading, polishLoading, polishFailed, polishUnsupported
         // polish instruction (R58, 2026-12-26)
-        case polishInstruction, polishInstructionReset, polishInstructionCount, polishInstructionHint, polishAllowStyle
+        case polishInstruction, polishInstructionReset, polishInstructionCount, polishInstructionHint
         case polishSetupCopy, polishSetupCopied
         // polish on by default, Welcome row (0.7.3)
-        case polishWaiting, polishNoSpace, polishRetry, polishSkip, polishTurnOn
-        case stepPolishTitle, stepPolishHint, stepPolishReady, stepPolishOff
+        case polishWaiting, polishNoSpace, polishRetry
+        case stepPolishTitle, stepPolishHint
         // permission guide next to System Settings (0.7.3)
-        case guideTitle, guideNotInList, guideClose, guidePicture, errNoInternet, menuRetryPolish, polishProgressLabel
+        case guideTitle, guideNotInList, guideClose, guidePicture, errNoInternet, polishProgressLabel
         // durations
         case durationUnderMinute, durationMinutes, durationHours, durationHoursMinutes
         // welcome checklist
@@ -103,6 +104,7 @@ public enum L {
         .menuOpenLog: "Open log",
         .menuCheckForUpdates: "Check for Updates…",
         .menuGrantAccessibility: "Allow pasting (Accessibility)…",
+        .menuPolishFailed: "Text polish isn't working — see Settings → General",
         .menuResetError: "Reset error",
         .menuQuit: "Quit",
         .errModel: "Model: %@",
@@ -191,33 +193,25 @@ public enum L {
         .recognitionLanguages: "Recognition languages",
         .recognitionLanguagesHint: "Mynah recognizes speech only in the checked languages. At least one stays checked.",
         .textPolish: "Text polish",
-        .textPolishHint: "Before pasting, a local model adds punctuation and capitals and removes fillers (um, uh) and repeated words. By default it does not rephrase; it never translates, and the text stays on this Mac. Downloads a %@ GB model once. If the model is not ready or slow, the text is pasted as recognized.",
         .polishDownloading: "Downloading model… %d%%",
         .polishLoading: "Loading model…",
-        .polishFailed: "Model error: %@",
+        .polishFailed: "Couldn't set up the model: %@",
         .polishUnsupported: "Needs a Mac with Apple Silicon",
-        .polishCancelDownload: "Cancel download",
         .polishWaiting: "Starts after the speech model",
-        .polishNoSpace: "Not enough disk space: needs %@ GB free, %@ GB available",
+        .polishNoSpace: "Not enough disk space: needs %@ GB free, %@ GB available. Free up space and click Retry.",
         .polishRetry: "Retry",
-        .polishSkip: "Skip",
-        .polishTurnOn: "Turn on",
-        .stepPolishTitle: "Text polish model (%@ GB)",
-        .stepPolishHint: "Until it is ready, text is pasted without polish.",
-        .stepPolishReady: "Fixes punctuation and misheard words before pasting.",
-        .stepPolishOff: "Off. You can turn it on in Settings → General.",
+        .stepPolishTitle: "Text polish model",
+        .stepPolishHint: "Fixes punctuation and misheard words before pasting. Downloads once (~%@ GB).",
         .guideTitle: "Turn on Mynah in Privacy & Security → %@",
         .guideNotInList: "Not in the list? Click + below it, or drag this icon into the list.",
         .guideClose: "Close",
         .guidePicture: "Picture: System Settings, Privacy & Security, %@, the Mynah switch",
         .errNoInternet: "No internet connection",
-        .menuRetryPolish: "Retry polish model download",
         .polishProgressLabel: "Text polish model download",
         .polishInstruction: "Polish instruction",
         .polishInstructionReset: "Reset to default",
         .polishInstructionCount: "%d / %d",
-        .polishInstructionHint: "Tells the model how to edit your text. Without «Allow style changes» only punctuation and misheard words change, not the style.",
-        .polishAllowStyle: "Allow style changes",
+        .polishInstructionHint: "Tells the model how to edit your text. The default only cleans it up (punctuation, fillers, repeats, misheard words) and keeps your style. If you change it, the model may also rephrase.",
         .polishSetupCopy: "Copy setup prompt",
         .polishSetupCopied: "Copied. Paste it into ChatGPT or Claude, answer the questions, paste the result here.",
         .durationUnderMinute: "< 1 min",
@@ -269,7 +263,8 @@ public enum L {
         .menuOpenHistory: "Открыть историю (JSON)",
         .menuOpenLog: "Открыть лог",
         .menuCheckForUpdates: "Проверить обновления…",
-        .menuGrantAccessibility: "Разрешить вставку (Accessibility)…",
+        .menuGrantAccessibility: "Разрешить вставку (Универсальный доступ)…",
+        .menuPolishFailed: "Полировка не работает — см. Настройки → Общие",
         .menuResetError: "Сбросить ошибку",
         .menuQuit: "Выход",
         .errModel: "Модель: %@",
@@ -299,7 +294,7 @@ public enum L {
         .statWPM: "слов в минуту",
         .statWords: "слов всего",
         .statApps: "приложений",
-        .statSaved: "сэкономлено vs печать 40 WPM",
+        .statSaved: "сэкономлено против набора 40 слов/мин",
         .recentRecordings: "Недавние записи",
         .emptyHistory: "Пока пусто — нажмите %@ и скажите что-нибудь.",
         .copied: "Скопировано",
@@ -358,33 +353,25 @@ public enum L {
         .recognitionLanguages: "Языки распознавания",
         .recognitionLanguagesHint: "Mynah распознаёт речь только на отмеченных языках. Хотя бы один остаётся отмеченным.",
         .textPolish: "Полировка текста",
-        .textPolishHint: "Перед вставкой локальная модель расставляет знаки препинания и заглавные буквы, убирает слова-паразиты (э, ну) и повторы. По умолчанию не перефразирует; никогда не переводит, текст не покидает этот Mac. Один раз скачивает модель на %@ ГБ. Если модель не готова или медлит, вставляется распознанный текст.",
         .polishDownloading: "Загрузка модели… %d%%",
-        .polishLoading: "Загрузка модели…",
-        .polishFailed: "Ошибка модели: %@",
+        .polishLoading: "Подготовка модели…",
+        .polishFailed: "Не удалось подготовить модель: %@",
         .polishUnsupported: "Нужен Mac с Apple Silicon",
-        .polishCancelDownload: "Отменить загрузку",
         .polishWaiting: "Начнётся после модели распознавания",
-        .polishNoSpace: "Мало места на диске: нужно %@ ГБ свободных, есть %@ ГБ",
+        .polishNoSpace: "Мало места на диске: нужно %@ ГБ свободных, есть %@ ГБ. Освободите место и нажмите «Повторить».",
         .polishRetry: "Повторить",
-        .polishSkip: "Не нужна",
-        .polishTurnOn: "Включить",
-        .stepPolishTitle: "Модель полировки текста (%@ ГБ)",
-        .stepPolishHint: "Пока она не готова, текст вставляется без полировки.",
-        .stepPolishReady: "Исправляет пунктуацию и неверно распознанные слова перед вставкой.",
-        .stepPolishOff: "Выключена. Включить можно в Настройках → Общие.",
+        .stepPolishTitle: "Модель полировки текста",
+        .stepPolishHint: "Исправляет пунктуацию и неверно распознанные слова перед вставкой. Скачивается один раз (~%@ ГБ).",
         .guideTitle: "Включите Mynah в Privacy & Security → %@",
         .guideNotInList: "Нет в списке? Нажмите + под ним или перетащите эту иконку в список.",
         .guideClose: "Закрыть",
         .guidePicture: "Картинка: System Settings, Privacy & Security, %@, переключатель Mynah",
         .errNoInternet: "Нет подключения к интернету",
-        .menuRetryPolish: "Повторить загрузку модели полировки",
         .polishProgressLabel: "Загрузка модели полировки",
         .polishInstruction: "Инструкция для полировки",
         .polishInstructionReset: "Сбросить",
         .polishInstructionCount: "%d / %d",
-        .polishInstructionHint: "Говорит модели, как править текст. Без «Разрешить менять стиль» меняются только пунктуация и неверно распознанные слова, но не стиль.",
-        .polishAllowStyle: "Разрешить менять стиль",
+        .polishInstructionHint: "Говорит модели, как править текст. По умолчанию она только чистит текст (пунктуация, слова-паразиты, повторы, неверно распознанные слова) и сохраняет стиль. Если вы измените инструкцию, модель сможет и перефразировать.",
         .polishSetupCopy: "Скопировать промпт для настройки",
         .polishSetupCopied: "Скопировано. Вставь в ChatGPT или Claude, ответь на вопросы, результат вставь сюда.",
         .durationUnderMinute: "< 1 мин",

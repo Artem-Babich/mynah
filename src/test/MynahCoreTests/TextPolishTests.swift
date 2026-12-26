@@ -1,16 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // User story: my dictations come out without punctuation and full of «э», «ну», "um" and doubled
-// words. In Settings → General (and in the menu-bar menu) I turn on «Text polish». Mynah then
-// downloads a small local language model once (progress shown, turning the switch off cancels it)
-// and from then on lightly corrects the final text right before pasting it: punctuation, capital
+// words. Mynah downloads a small local language model once (progress shown in the Welcome window and
+// Settings → General) and from then on lightly corrects the final text right before pasting it: punctuation, capital
 // letters, fillers, accidental repeats, obvious typos and words the recognizer misheard (fixed from
 // context, see «fixing misrecognized words» below). It never rephrases, translates, answers or
 // obeys what I said («напиши стих» stays text), and keeps my language and alphabet (Serbian Cyrillic
 // stays Cyrillic, Latin stays Latin). The text never leaves my Mac. If the model is not ready,
 // fails, takes longer than ~5 s or returns something suspicious, the unpolished text is pasted —
 // a dictation is never lost. While dictating, the live bar shows the text polished as it streams
-// (LivePolishTests). Polish is on by default (0.7.3, was: off; see PolishDefaultTests); on Intel Macs
-// the switch is greyed out with an explanation. (R58)
+// (LivePolishTests). Polish is always on (0.7.4: no switch, see PolishMandatoryTests); on Intel Macs
+// there is no polish. (R58)
 
 import CryptoKit
 import Foundation
@@ -25,29 +24,13 @@ struct TextPolishSettingTests {
             .appendingPathComponent("settings.json")
     }
 
-    @Test("text polish is on by default")
-    func onByDefault() {
-        #expect(AppSettings().textPolish == true)
-    }
-
-    @Test("a settings file from before text polish existed opens with polish on and keeps its other values")
+    @Test("a settings file from before text polish existed keeps its other values")
     func olderFileOn() throws {
         let url = tempFile()
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data(#"{"soundTheme":"soft"}"#.utf8).write(to: url)
         let s = SettingsStore(fileURL: url).settings
-        #expect(s.textPolish == true)
         #expect(s.soundTheme == .soft)
-    }
-
-    @Test("turning text polish on is saved and survives a restart")
-    func persisted() throws {
-        let url = tempFile()
-        let store = SettingsStore(fileURL: url)
-        var s = store.settings
-        s.textPolish = true
-        try store.update(s)
-        #expect(SettingsStore(fileURL: url).settings.textPolish == true)
     }
 
     @Test("the polish model is a local Apache-2.0 Qwen3 4B Instruct, 4-bit GGUF, pinned to one revision with a checksum")

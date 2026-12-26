@@ -13,6 +13,11 @@ extension SpeechModel {
     }
 }
 
+extension SpeechModel {
+    /// The setup prompt is in Russian for a model that hears Russian (0.7.4); Parakeet v3's 25 languages include it.
+    public var hearsRussian: Bool { self == .parakeetV3 || languages.contains("ru") }
+}
+
 /// Checkbox labels: each language in its own name, like the interface-language picker.
 public enum RecognitionLanguage {
     private static let names: [String: String] = [

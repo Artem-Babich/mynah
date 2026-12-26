@@ -531,6 +531,14 @@ public enum PolishState: Equatable, Sendable {
     }
 
     /// «Retry» is offered (Welcome, Settings).
+    /// Settings → General shows the model's status only while it is not ready (0.7.4); on Intel nothing about polish.
+    public var showsStatusInSettings: Bool {
+        switch self {
+        case .ready, .unsupported: return false
+        default: return true
+        }
+    }
+
     public var canRetry: Bool {
         switch self {
         case .failed, .noSpace: return true

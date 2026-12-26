@@ -2,23 +2,18 @@
 import Foundation
 
 /// «Copy setup prompt» (R58, 2026-12-26): a prompt for any chatbot (ChatGPT, Claude) that interviews the user and
-/// writes a polish instruction that fits the field. Built at the press of the button from the interface language,
-/// the field's limit, the «Allow style changes» switch and the user's own instruction — never from the Dictionary
-/// or anything else personal.
+/// writes a polish instruction that fits the field. Built at the press of the button from the field's limit and the
+/// user's own instruction — never from the Dictionary or anything else personal. In Russian when the interface is
+/// Russian or the speech model hears Russian (0.7.4), otherwise in English.
 public enum PolishSetupPrompt {
     public static func text(for settings: AppSettings) -> String {
-        let language = settings.language
+        let language: AppLanguage = settings.language == .ru || settings.speechModel.hearsRussian ? .ru : .en
         let limit = PolishPrompt.maxInstructionLength
         let custom = settings.polishInstruction.map(PolishPrompt.sanitizeInstruction).flatMap { $0.isEmpty ? nil : $0 }
         let current = custom.map { "\n```\n\($0)\n```" } ?? (language == .en ? " the built-in default (light corrections only)." : " встроенная по умолчанию (только лёгкие исправления).")
-        let switchName = L.t(.polishAllowStyle, language)
-        let switchState: String
-        switch (language, settings.polishAllowStyleChanges) {
-        case (.en, true): switchState = "«\(switchName)» is on: the model may rephrase."
-        case (.en, false): switchState = "«\(switchName)» is off. Warn me: while it is off, the result must match my words one to one, so style rules barely work — only punctuation and fixing misheard words. If the style I want needs rephrasing, tell me to turn it on."
-        case (.ru, true): switchState = "«\(switchName)» включено: модель может перефразировать."
-        case (.ru, false): switchState = "«\(switchName)» выключено. Предупреди меня: пока оно выключено, результат должен совпадать с моими словами один к одному, поэтому правила стиля почти не сработают — только пунктуация и исправление неверно распознанных слов. Если нужный мне стиль требует перефразирования, скажи включить его."
-        }
+        let switchState = language == .en
+            ? "With the built-in instruction the result must match my words one to one: only punctuation and misheard words are fixed. With my own instruction the model may rephrase and change the style."
+            : "Со встроенной инструкцией результат должен совпадать с моими словами один к одному: исправляются только пунктуация и неверно распознанные слова. Со своей инструкцией модель может перефразировать и менять стиль."
         return language == .en ? english(limit: limit, switchState: switchState, current: current)
             : russian(limit: limit, switchState: switchState, current: current)
     }

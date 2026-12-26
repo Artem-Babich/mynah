@@ -4,21 +4,23 @@
 // a couple of seconds «Copied. Paste it into ChatGPT or Claude, answer the questions, paste the result here». The
 // chatbot then asks me one question at a time (languages, where the text goes, tone, sentence length, punctuation,
 // emoji, slang, lists, what never to change — with suggested answers, about 8 questions at most) and gives me a
-// finished instruction in one code block that fits the field. The prompt is in my interface language and is built
-// when I press the button: it states the field's real limit, that the frame (format, language and alphabet,
-// Dictionary terms, never answering the dictation) is built in, whether «Allow style changes» is on — warning me
-// that without it style rules barely work — and my current instruction when I changed it. It never contains my
-// Dictionary or anything else personal.
+// finished instruction in one code block that fits the field. The prompt is in my interface language (0.7.4: or
+// Russian when the speech model hears Russian, see PolishMandatoryTests) and is built when I press the button: it
+// states the field's real limit, that the frame (format, language and alphabet, Dictionary terms, never answering
+// the dictation) is built in, that the built-in instruction only fixes punctuation and misheard words while my own
+// may change the style, and my current instruction when I changed it. It never contains my Dictionary or anything
+// else personal.
 import Foundation
 import Testing
 @testable import MynahCore
 
 @Suite("Polish setup prompt")
 struct PolishSetupPromptTests {
-    private func settings(_ language: AppLanguage, allowStyle: Bool = false, instruction: String? = nil) -> AppSettings {
+    /// A speech model that does not hear Russian, so the interface language alone picks the prompt's language.
+    private func settings(_ language: AppLanguage, instruction: String? = nil) -> AppSettings {
         var s = AppSettings()
         s.language = language
-        s.polishAllowStyleChanges = allowStyle
+        s.speechModel = .tinyasrBgSrHrBsSlMk
         if let instruction { s.setPolishInstruction(instruction) }
         return s
     }
@@ -37,18 +39,6 @@ struct PolishSetupPromptTests {
         #expect(!en.contains("по одному вопросу"))
         #expect(ru.contains("по одному вопросу"))
         #expect(!ru.contains("one question at a time"))
-    }
-
-    @Test("with «Allow style changes» off, the prompt warns that style rules barely work without it",
-          arguments: AppLanguage.allCases)
-    func styleOff(language: AppLanguage) {
-        let off = PolishSetupPrompt.text(for: settings(language, allowStyle: false))
-        let on = PolishSetupPrompt.text(for: settings(language, allowStyle: true))
-        let warning = language == .en ? "style rules barely work" : "правила стиля почти не сработают"
-        #expect(off.contains(warning))
-        #expect(!on.contains(warning))
-        #expect(on.contains(L.t(.polishAllowStyle, language)))
-        #expect(off.contains(L.t(.polishAllowStyle, language)))
     }
 
     @Test("my current instruction is included when I changed it; the default one is only mentioned",
@@ -85,7 +75,7 @@ struct PolishSetupPromptTests {
 
     @Test("the prompt fits a chat message comfortably", arguments: AppLanguage.allCases)
     func size(language: AppLanguage) {
-        let text = PolishSetupPrompt.text(for: settings(language, allowStyle: false,
+        let text = PolishSetupPrompt.text(for: settings(language,
                                                         instruction: String(repeating: "x", count: PolishPrompt.maxInstructionLength)))
         #expect(text.count <= 4000)
     }
@@ -93,7 +83,7 @@ struct PolishSetupPromptTests {
     @Test("«Copy setup prompt» puts the prompt for the current settings on the clipboard")
     func copy() {
         var copied: [String] = []
-        let s = settings(.ru, allowStyle: true)
+        let s = settings(.ru, instruction: "Пиши формально.")
         PolishSetupPrompt.copy(for: s) { copied.append($0) }
         #expect(copied == [PolishSetupPrompt.text(for: s)])
     }

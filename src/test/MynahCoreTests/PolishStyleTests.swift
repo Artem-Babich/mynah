@@ -4,13 +4,13 @@
 // a text field filled with the default instruction, which I can rewrite (up to 1000 characters, with a counter) and
 // put back with «Reset to default»; an empty field means the default. Only the style part is mine: the frame that
 // tells the model the text is a transcript to clean and not a message to answer, to keep the language and alphabet
-// and to reply with the text only stays built in, so I cannot break it. A second switch, «Allow style changes», is
-// off by default: then my instruction can only steer punctuation and corrections — the result must still line up
-// word by word with what I said (the 0.7.1 guard). When I turn it on, the model may rephrase, and the result is
-// only checked for the basics: not empty, no prompt markup, same alphabet, a sensible length, not an answer to what
+// and to reply with the text only stays built in, so I cannot break it. With the default instruction only punctuation
+// and corrections pass — the result must still line up word by word with what I said (the 0.7.1 guard). With my own
+// instruction (0.7.4: no separate «Allow style changes» switch) the model may rephrase, and the result is only checked
+// for the basics: not empty, no prompt markup, same alphabet, a sensible length, not an answer to what
 // I dictated, the same negations and my Dictionary terms kept. Whatever happens, my dictation is never lost: a
 // rejected, failed or slow (5 s) result pastes the text as recognized. The live bar polishes with my instruction
-// too, and with style changes on it shows the whole polished text. Speed: the fixed frame plus my instruction is
+// too, and with my own instruction it shows the whole polished text. Speed: the fixed frame plus my instruction is
 // computed once and reused for every dictation; the model's answer is capped relative to what I said. (R58)
 import Foundation
 import Testing
@@ -28,33 +28,29 @@ struct PolishInstructionSettingTests {
     func defaults() {
         let s = AppSettings()
         #expect(s.polishInstruction == nil)
-        #expect(s.polishAllowStyleChanges == false)
         #expect(s.polishInstructionText == PolishPrompt.defaultInstruction)
         #expect(s.polishStyle == .default)
     }
 
-    @Test("a settings file from 0.7.1 opens with the default instruction and style changes off, other values kept")
+    @Test("a settings file from 0.7.1 opens with the default instruction and style changes off")
     func olderFile() throws {
         let url = tempFile()
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data(#"{"textPolish":true}"#.utf8).write(to: url)
         let s = SettingsStore(fileURL: url).settings
-        #expect(s.textPolish == true)
         #expect(s.polishInstruction == nil)
-        #expect(s.polishAllowStyleChanges == false)
+        #expect(s.polishStyle.allowStyleChanges == false)
     }
 
-    @Test("my own instruction and the style switch are saved and survive a restart")
+    @Test("my own instruction is saved and survives a restart")
     func roundTrip() throws {
         let url = tempFile()
         let store = SettingsStore(fileURL: url)
         var s = store.settings
         s.setPolishInstruction("Пиши коротко и просто, без канцелярита.")
-        s.polishAllowStyleChanges = true
         try store.update(s)
         let reopened = SettingsStore(fileURL: url).settings
         #expect(reopened.polishInstructionText == "Пиши коротко и просто, без канцелярита.")
-        #expect(reopened.polishAllowStyleChanges == true)
     }
 
     @Test("the field shows the default instruction until I change it; typing the default back stores nothing")
@@ -97,11 +93,10 @@ struct PolishInstructionSettingTests {
         #expect(PolishPrompt.defaultInstruction.count <= PolishPrompt.maxInstructionLength)
     }
 
-    @Test("the polish style carries my instruction and the style switch")
+    @Test("the polish style carries my instruction, and my own instruction allows style changes")
     func style() {
         var s = AppSettings()
         s.setPolishInstruction("Write formally.")
-        s.polishAllowStyleChanges = true
         #expect(s.polishStyle == PolishStyle(instruction: "Write formally.", allowStyleChanges: true))
     }
 }
