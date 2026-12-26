@@ -125,8 +125,16 @@ private actor FakeRecognizer {
             while g < frames.count, frames[g] { g += 1 }
             let part = samples[(f * 320)..<min(g * 320, samples.count)]
             if part.count >= 1_600 {
-                let crossings = zip(part.dropLast(), part.dropFirst()).filter { ($0 < 0) != ($1 < 0) }.count
-                let index = Int((Double(crossings) / Double(part.count) * Double.pi / 0.05).rounded()) - 1
+                // The pitch from a stretch inside the tone (its edge frames may hold some noise): cheap, so the
+                // suite does not slow down tests that measure time.
+                let tone = part.count >= 2_240 ? part.dropFirst(320).prefix(1_600) : part
+                var crossings = 0
+                var previous = tone.first ?? 0
+                for x in tone.dropFirst() {
+                    if (x < 0) != (previous < 0) { crossings += 1 }
+                    previous = x
+                }
+                let index = Int((Double(crossings) / Double(tone.count) * Double.pi / 0.05).rounded()) - 1
                 if words.indices.contains(index) { heard.append(words[index]) }
             }
             f = g
