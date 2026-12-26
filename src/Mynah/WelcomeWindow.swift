@@ -146,7 +146,14 @@ struct WelcomeView: View {
 
     /// The largest icon representation, downscaled — NSApp.applicationIconImage hands SwiftUI a tiny rep that looks pixelated.
     private static let appIcon: NSImage = {
-        if let url = Bundle.main.url(forResource: "AppIcon", withExtension: "icns"),
+        var bundled = Bundle.main.url(forResource: "AppIcon", withExtension: "icns")
+        #if DEBUG
+        // A debug binary from `swift build` has no bundle: take the repo's icon, so snapshots show the real one.
+        if bundled == nil, FileManager.default.fileExists(atPath: "resources/AppIcon.icns") {
+            bundled = URL(fileURLWithPath: "resources/AppIcon.icns")
+        }
+        #endif
+        if let url = bundled,
            let icns = NSImage(contentsOf: url),
            let best = icns.representations.max(by: { $0.pixelsWide < $1.pixelsWide }),
            let cg = best.cgImage(forProposedRect: nil, context: nil, hints: nil) {
@@ -209,7 +216,9 @@ struct WelcomeView: View {
                             Text(choice.choiceLabel(lang)).tag(choice)
                         }
                     }
-                    .padding(.leading, 38)
+                    // No label: the item's title above already says «Speech model» (VoiceOver still reads it).
+                    .labelsHidden()
+                    .padding(.leading, 42)  // under the item's text: badge 28 + spacing 14
                     .padding(.bottom, 14)
                     // 0.7.4: the polish model is an item of its own, downloaded after the speech model; never blocks
                     // dictation. No item on Intel Macs.

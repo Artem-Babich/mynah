@@ -21,6 +21,8 @@ final class SettingsModel: ObservableObject {
     }
     /// True while the Shortcuts page is capturing a key combo: global hotkeys are paused.
     @Published var isCapturingShortcut = false
+    /// The Settings page shown (sidebar selection).
+    @Published var page: SettingsPage? = .home
     /// The polish model's state (R58), shown in Welcome and Settings; set by PolishController.
     @Published var polishState: PolishState = .off
     /// «Retry» next to a failed polish download (Welcome, Settings); set by the app to PolishController.retry.
