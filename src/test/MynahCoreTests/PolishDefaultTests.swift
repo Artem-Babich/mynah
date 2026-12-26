@@ -59,8 +59,8 @@ struct PolishDefaultTests {
         #expect(PolishState.waiting.detail(.en) == "Starts after the speech model")
         #expect(PolishState.waiting.detail(.ru) == "Начнётся после модели распознавания")
         let noSpace = PolishState.noSpace(needed: 3_997_281_120, available: 1_230_000_000)
-        #expect(noSpace.detail(.en) == "Not enough disk space: needs 4.0 GB free, 1.2 GB available")
-        #expect(noSpace.detail(.ru) == "Мало места на диске: нужно 4,0 ГБ свободных, есть 1,2 ГБ")
+        #expect(noSpace.detail(.en) == "Not enough disk space: needs 4.0 GB free, 1.2 GB available. Free up space and click Retry.")
+        #expect(noSpace.detail(.ru) == "Мало места на диске: нужно 4,0 ГБ свободных, есть 1,2 ГБ. Освободите место и нажмите «Повторить».")
     }
 
     @Test("«Retry» is offered after a failed download or a full disk, not while downloading or ready")

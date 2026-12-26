@@ -162,6 +162,7 @@ struct WelcomeView: View {
 
     var body: some View {
         let list = model.checklist(settings.settings.speechModel, polish: settings.polishState)
+        VStack(spacing: 0) {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 HStack(spacing: 16) {
@@ -247,17 +248,21 @@ struct WelcomeView: View {
                         }
                     }
                 }
-
-                HStack {
-                    Button(L.t(.welcomeOpenSettings, lang), action: onOpenSettings)
-                    Spacer()
-                    // Finish only once both permissions are granted (the window's close button still works).
-                    Button(L.t(.welcomeFinish, lang), action: onFinish)
-                        .keyboardShortcut(.defaultAction)
-                        .disabled(list.microphoneStep != .done || list.accessibilityStep != .done)
-                }
             }
             .padding(28)
+        }
+        // Always visible, below the scrolling content.
+        Divider()
+        HStack {
+            Button(L.t(.welcomeOpenSettings, lang), action: onOpenSettings)
+            Spacer()
+            // Finish only once both permissions are granted (the window's close button still works).
+            Button(L.t(.welcomeFinish, lang), action: onFinish)
+                .keyboardShortcut(.defaultAction)
+                .disabled(list.microphoneStep != .done || list.accessibilityStep != .done)
+        }
+        .padding(.horizontal, 28)
+        .padding(.vertical, 14)
         }
         .frame(width: 600, height: 780)
     }
@@ -318,7 +323,12 @@ private struct StepRow<Action: View>: View {
         .opacity(state == .locked ? 0.5 : 1)
     }
 
-    @ViewBuilder private var badge: some View {
+    /// Fixed width, so the title does not move when the number turns into ✅ or ⚠️.
+    private var badge: some View {
+        badgeIcon.frame(width: 28)
+    }
+
+    @ViewBuilder private var badgeIcon: some View {
         switch state {
         case .done:
             Image(systemName: "checkmark.circle.fill").font(.system(size: 24)).foregroundStyle(.green)

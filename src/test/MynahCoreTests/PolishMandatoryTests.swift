@@ -104,6 +104,14 @@ struct PolishMandatoryTests {
         #expect(checklist(.noSpace(needed: 4_000_000_000, available: 1_000_000_000)).polishHint(.en).contains("disk space"))
     }
 
+    @Test("a failed model says it could not be set up (not «model error»); preparing a downloaded model reads differently from downloading")
+    func plainWording() {
+        #expect(PolishState.failed("No internet connection").detail(.en) == "Couldn't set up the model: No internet connection")
+        #expect(PolishState.failed("Нет подключения к интернету").detail(.ru) == "Не удалось подготовить модель: Нет подключения к интернету")
+        #expect(PolishState.loading.detail(.ru) == "Подготовка модели…")
+        #expect(PolishState.loading.detail(.ru) != PolishState.downloading(0).detail(.ru))
+    }
+
     // MARK: Settings → General
 
     @Test("Settings shows the polish model's status only while it is not ready; on Intel, nothing about polish")
