@@ -57,6 +57,9 @@ public enum L {
         case recognitionLanguages, recognitionLanguagesHint
         // text polish (R58)
         case textPolish, textPolishHint, polishDownloading, polishLoading, polishFailed, polishUnsupported, polishCancelDownload
+        // polish instruction (R58, 2026-12-26)
+        case polishInstruction, polishInstructionReset, polishInstructionCount, polishInstructionHint, polishAllowStyle
+        case polishSetupCopy, polishSetupCopied
         // durations
         case durationUnderMinute, durationMinutes, durationHours, durationHoursMinutes
         // welcome checklist
@@ -168,12 +171,19 @@ public enum L {
         .recognitionLanguages: "Recognition languages",
         .recognitionLanguagesHint: "Mynah recognizes speech only in the checked languages. At least one stays checked.",
         .textPolish: "Text polish",
-        .textPolishHint: "Before pasting, a local model adds punctuation and capitals and removes fillers (um, uh) and repeated words. It does not rephrase or translate; the text stays on this Mac. Downloads a %d MB model once. If the model is not ready or slow, the text is pasted as recognized.",
+        .textPolishHint: "Before pasting, a local model adds punctuation and capitals and removes fillers (um, uh) and repeated words. By default it does not rephrase; it never translates, and the text stays on this Mac. Downloads a %d MB model once. If the model is not ready or slow, the text is pasted as recognized.",
         .polishDownloading: "Downloading model… %d%%",
         .polishLoading: "Loading model…",
         .polishFailed: "Model error: %@",
         .polishUnsupported: "Needs a Mac with Apple Silicon",
         .polishCancelDownload: "Cancel download",
+        .polishInstruction: "Polish instruction",
+        .polishInstructionReset: "Reset to default",
+        .polishInstructionCount: "%d / %d",
+        .polishInstructionHint: "Tells the model how to edit your text. Without «Allow style changes» only punctuation and misheard words change, not the style.",
+        .polishAllowStyle: "Allow style changes",
+        .polishSetupCopy: "Copy setup prompt",
+        .polishSetupCopied: "Copied. Paste it into ChatGPT or Claude, answer the questions, paste the result here.",
         .durationUnderMinute: "< 1 min",
         .durationMinutes: "%d min",
         .durationHours: "%d h",
@@ -312,12 +322,19 @@ public enum L {
         .recognitionLanguages: "Языки распознавания",
         .recognitionLanguagesHint: "Mynah распознаёт речь только на отмеченных языках. Хотя бы один остаётся отмеченным.",
         .textPolish: "Полировка текста",
-        .textPolishHint: "Перед вставкой локальная модель расставляет знаки препинания и заглавные буквы, убирает слова-паразиты (э, ну) и повторы. Не перефразирует и не переводит; текст не покидает этот Mac. Один раз скачивает модель на %d МБ. Если модель не готова или медлит, вставляется распознанный текст.",
+        .textPolishHint: "Перед вставкой локальная модель расставляет знаки препинания и заглавные буквы, убирает слова-паразиты (э, ну) и повторы. По умолчанию не перефразирует; никогда не переводит, текст не покидает этот Mac. Один раз скачивает модель на %d МБ. Если модель не готова или медлит, вставляется распознанный текст.",
         .polishDownloading: "Загрузка модели… %d%%",
         .polishLoading: "Загрузка модели…",
         .polishFailed: "Ошибка модели: %@",
         .polishUnsupported: "Нужен Mac с Apple Silicon",
         .polishCancelDownload: "Отменить загрузку",
+        .polishInstruction: "Инструкция для полировки",
+        .polishInstructionReset: "Сбросить",
+        .polishInstructionCount: "%d / %d",
+        .polishInstructionHint: "Говорит модели, как править текст. Без «Разрешить менять стиль» меняются только пунктуация и неверно распознанные слова, но не стиль.",
+        .polishAllowStyle: "Разрешить менять стиль",
+        .polishSetupCopy: "Скопировать промпт для настройки",
+        .polishSetupCopied: "Скопировано. Вставь в ChatGPT или Claude, ответь на вопросы, результат вставь сюда.",
         .durationUnderMinute: "< 1 мин",
         .durationMinutes: "%d мин",
         .durationHours: "%d ч",

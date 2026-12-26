@@ -8,8 +8,10 @@ Speech models, picked from the menu bar or Settings → General:
 
 **Text polish** (off by default; Settings → General or the menu bar, Apple Silicon only): right before pasting, a local
 language model adds punctuation and capitals, removes fillers (um, uh, э, ну) and repeated words and fixes words the
-recognizer misheard, from context — without rephrasing or translating, in the language and alphabet you spoke. While
-you speak, the live bar shows the text polished as it streams (a ✨ indicator shows a polish pass running). It runs on this Mac via [llama.cpp](https://github.com/ggml-org/llama.cpp);
+recognizer misheard, from context — by default without rephrasing, never translating, in the language and alphabet you spoke. While
+you speak, the live bar shows the text polished as it streams (a ✨ indicator shows a polish pass running). Settings → General → **Polish instruction** lets you rewrite
+the instruction the model follows (**Copy setup prompt** gives you a prompt for ChatGPT or Claude that writes one with you);
+with **Allow style changes** on, the model may rephrase in your style. It runs on this Mac via [llama.cpp](https://github.com/ggml-org/llama.cpp);
 the model, [Qwen3-4B-Instruct-2507](https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507) (Apache-2.0, 4-bit GGUF, 2.5 GB),
 is downloaded once when you turn it on. If it is not ready, slow (over 5 s) or its result looks wrong, the text is pasted as recognized.
 
@@ -66,6 +68,7 @@ swift build --disable-sandbox -c release --product mynah-cli
 .build/release/mynah-cli --model tinyasr-en-ru-uk transcribe some.wav   # same with a tinyasr model
 .build/release/mynah-cli polish "ну э я думаю что мы мы можем"        # text polish of each line, with timings
 .build/release/mynah-cli polish --eval scripts/polish-eval.tsv     # polish quality: fixed / false edits / rejected
+.build/release/mynah-cli polish --instruction "Write formally." --allow-style "скинь мне файл"   # own instruction + style changes
 ```
 Requirements: `docs/requirements.md`. Log: `~/Library/Logs/Mynah/Mynah.log`.
 

@@ -322,6 +322,57 @@ private struct SoundPage: View {
 
 // MARK: General
 
+/// «Polish instruction» (R58): the editable instruction with a counter and «Reset to default», «Allow style changes»
+/// and «Copy setup prompt» (a prompt for a chatbot that writes the instruction with the user).
+private struct PolishInstructionSection: View {
+    @ObservedObject var model: SettingsModel
+    @State private var copied = false
+
+    var body: some View {
+        let lang = model.settings.language
+        let text = model.settings.polishInstructionText
+        Section {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text(L.t(.polishInstruction, lang))
+                    Spacer()
+                    Text(L.f(.polishInstructionCount, lang, text.count, PolishPrompt.maxInstructionLength))
+                        .font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                    Button(L.t(.polishInstructionReset, lang)) { model.settings.resetPolishInstruction() }
+                        .disabled(model.settings.polishInstruction == nil)
+                }
+                TextEditor(text: Binding(get: { text }, set: { model.settings.setPolishInstruction($0) }))
+                    .font(.callout)
+                    .frame(minHeight: 110, maxHeight: 180)
+                    .scrollContentBackground(.hidden)
+                    .padding(4)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: .textBackgroundColor)))
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.3)))
+                    .accessibilityLabel(L.t(.polishInstruction, lang))
+            }
+            Toggle(L.t(.polishAllowStyle, lang), isOn: $model.settings.polishAllowStyleChanges)
+            VStack(alignment: .leading, spacing: 4) {
+                Button(L.t(.polishSetupCopy, lang)) {
+                    PolishSetupPrompt.copy(for: model.settings) { prompt in
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(prompt, forType: .string)
+                    }
+                    copied = true
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .seconds(4))
+                        copied = false
+                    }
+                }
+                if copied {
+                    Text(L.t(.polishSetupCopied, lang)).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        } footer: {
+            Text(L.t(.polishInstructionHint, lang)).font(.caption).foregroundStyle(.secondary)
+        }
+    }
+}
+
 private struct GeneralPage: View {
     @ObservedObject var model: SettingsModel
     @State private var launchAtLogin = LaunchAtLogin.isEnabled
@@ -381,6 +432,11 @@ private struct GeneralPage: View {
                 }
             } footer: {
                 Text(L.f(.textPolishHint, lang, PolishModel.downloadMB)).font(.caption).foregroundStyle(.secondary)
+            }
+
+            // R58 (2026-12-26): the user's instruction (the built-in frame around it is not editable) and the style switch.
+            if model.settings.textPolish {
+                PolishInstructionSection(model: model)
             }
 
             Section(L.t(.recordingWindowSection, lang)) {

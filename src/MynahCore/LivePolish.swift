@@ -11,6 +11,18 @@ public enum LivePolish {
         return display(current: current, input: input, polished: polished, path: path)
     }
 
+    /// With «Allow style changes» (2026-12-26) the polished text cannot be matched word by word, so it is shown whole,
+    /// followed by the words recognized after the polished input. A rewrite inside the polished part is shown on the
+    /// next pass; a rewrite of the first word shows the recognized text.
+    public static func displayRestyled(current: String, input: String, polished: String) -> String {
+        var result = polished.trimmingCharacters(in: .whitespacesAndNewlines)
+        let now = PolishGuard.words(current), was = PolishGuard.words(input)
+        guard let first = now.first, let start = was.first, first.word == start.word else { return current }
+        guard now.count > was.count else { return result }
+        if result.hasSuffix("."), !result.hasSuffix("..") { result.removeLast() }
+        return result + " " + current[now[was.count].range.lowerBound...]
+    }
+
     static func display(current: String, input: String, polished: String, path: [(heard: Int, said: Int)]) -> String {
         let result = polished.trimmingCharacters(in: .whitespacesAndNewlines)
         let now = PolishGuard.words(current), was = PolishGuard.words(input)
@@ -42,6 +54,7 @@ public final class LivePolishLoop {
     private let interval: Duration
     private let timeout: Duration
     private let protected: [String]
+    private let allowStyleChanges: Bool
     private let polish: @Sendable (String) async throws -> String?
     private let show: (String) -> Void
     private let busy: (Bool) -> Void
@@ -52,13 +65,15 @@ public final class LivePolishLoop {
     private var timer: Task<Void, Never>?
     private var stopped = false
 
-    /// `protected`: the Dictionary's terms (R31), kept as they are.
+    /// `protected`: the Dictionary's terms (R31), kept as they are. `allowStyleChanges`: the restyled guard and display.
     public init(interval: Duration = .seconds(2), timeout: Duration = PolishStep.defaultTimeout, protected: [String] = [],
+                allowStyleChanges: Bool = false,
                 polish: @escaping @Sendable (String) async throws -> String?,
                 show: @escaping (String) -> Void, busy: @escaping (Bool) -> Void = { _ in }) {
         self.interval = interval
         self.timeout = timeout
         self.protected = protected
+        self.allowStyleChanges = allowStyleChanges
         self.polish = polish
         self.show = show
         self.busy = busy
@@ -91,7 +106,9 @@ public final class LivePolishLoop {
     }
 
     private func display() -> String {
-        guard let done, done.outcome == .polished, let path = done.path else { return latest }
+        guard let done, done.outcome == .polished else { return latest }
+        if allowStyleChanges { return LivePolish.displayRestyled(current: latest, input: done.input, polished: done.text) }
+        guard let path = done.path else { return latest }
         return LivePolish.display(current: latest, input: done.input, polished: done.text, path: path)
     }
 
@@ -114,9 +131,10 @@ public final class LivePolishLoop {
         let input = latest
         lastStart = .now
         busy(true)
-        let (polish, timeout, protected) = (polish, timeout, protected)
+        let (polish, timeout, protected, allowStyleChanges) = (polish, timeout, protected, allowStyleChanges)
         running = Task { [weak self] in
-            let result = await PolishStep.run(input, enabled: true, timeout: timeout, protected: protected, polish: polish)
+            let result = await PolishStep.run(input, enabled: true, timeout: timeout, protected: protected,
+                                              allowStyleChanges: allowStyleChanges, polish: polish)
             guard !Task.isCancelled else { return }
             self?.finish(input, result)
         }
@@ -126,7 +144,7 @@ public final class LivePolishLoop {
         running = nil
         busy(false)
         guard !stopped else { return }
-        let path = result.outcome == .polished
+        let path = result.outcome == .polished && !allowStyleChanges
             ? PolishGuard.alignment(original: input, polished: result.text, protected: protected) : nil
         done = Pass(input: input, text: result.text, outcome: result.outcome, path: path)
         show(display())
