@@ -12,7 +12,7 @@ import MynahEngine
 // mynah-cli polish [text…]                    — text polish (R58): download/load the model, polish each line
 //                                               (arguments, or stdin lines), print the pasted text and timings
 // mynah-cli polish --eval <tsv>                — score polish on scripts/polish-eval.tsv (fixed / false edits / rejected)
-//   polish options: --instruction <text> (own polish instruction), --allow-style («Allow style changes»)
+//   polish options: --instruction <text> (own polish instruction), --allow-style (the relaxed guard an own instruction gets in the app)
 // <id>: parakeet-tdt-0.6b-v3 | tinyasr-en-ru-uk | tinyasr-bg-sr-hr-bs-sl-mk (tinyasr files: same folder as the app)
 
 let usage = "usage: mynah-cli [--model <\(SpeechModel.allCases.map(\.rawValue).joined(separator: "|"))>] "
