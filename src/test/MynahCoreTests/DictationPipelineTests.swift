@@ -123,7 +123,7 @@ private actor FakeRecognizer {
         if samples.count < minSamples { throw CancellationError() }
         // Loud 20 ms frames, grouped into stretches; the pitch of a stretch picks the word.
         let frames = stride(from: 0, to: samples.count, by: 320).map { start in
-            samples[start..<min(start + 320, samples.count)].contains { abs($0) > 0.05 }
+            vDSP.maximumMagnitude(samples[start..<min(start + 320, samples.count)]) > 0.05
         }
         var heard: [String] = []
         var f = 0
