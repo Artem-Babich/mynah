@@ -27,7 +27,6 @@ enum Snapshots {
             ("welcome-3-error", .granted, true, false, .ready, failed),
             ("welcome-4-waiting-for-speech-model", .granted, true, false, .loading(0.63), { _ in .waiting }),
             ("welcome-5-no-space", .granted, true, false, .ready, { _ in noSpace }),
-            ("welcome-6-skipped", .granted, true, false, .ready, { _ in .off }),
             ("welcome-7-intel", .granted, true, false, .ready, { _ in .unsupported }),
             ("welcome-8-speech-model-failed", .granted, true, false, .failed(L.downloadError(offline, .en)),
              { _ in .waiting }),
@@ -46,26 +45,24 @@ enum Snapshots {
         // Settings: every page; General in each polish state.
         let history = historyModel()
         let emptyHistory = historyModel(empty: true)
-        typealias SettingsCase = (String, SettingsPage, Bool, (AppLanguage) -> PolishState, Bool)
+        typealias SettingsCase = (String, SettingsPage, Bool, (AppLanguage) -> PolishState)
         let pages: [SettingsCase] = [
-            ("settings-1-home", .home, false, { _ in .ready }, true),
-            ("settings-1b-home-empty", .home, true, { _ in .ready }, true),
-            ("settings-2-vocabulary", .vocabulary, false, { _ in .ready }, true),
-            ("settings-2b-vocabulary-empty", .vocabulary, true, { _ in .ready }, true),
-            ("settings-3-shortcuts", .shortcuts, false, { _ in .ready }, true),
-            ("settings-4-sound", .sound, false, { _ in .ready }, true),
-            ("settings-5-general-ready", .general, false, { _ in .ready }, true),
-            ("settings-5b-general-downloading", .general, false, { _ in .downloading(0.42) }, true),
-            ("settings-5c-general-error", .general, false, failed, true),
-            ("settings-5d-general-no-space", .general, false, { _ in noSpace }, true),
-            ("settings-5e-general-off", .general, false, { _ in .off }, false),
-            ("settings-5f-general-intel", .general, false, { _ in .unsupported }, true),
+            ("settings-1-home", .home, false, { _ in .ready }),
+            ("settings-1b-home-empty", .home, true, { _ in .ready }),
+            ("settings-2-vocabulary", .vocabulary, false, { _ in .ready }),
+            ("settings-2b-vocabulary-empty", .vocabulary, true, { _ in .ready }),
+            ("settings-3-shortcuts", .shortcuts, false, { _ in .ready }),
+            ("settings-4-sound", .sound, false, { _ in .ready }),
+            ("settings-5-general-ready", .general, false, { _ in .ready }),
+            ("settings-5b-general-downloading", .general, false, { _ in .downloading(0.42) }),
+            ("settings-5c-general-error", .general, false, failed),
+            ("settings-5d-general-no-space", .general, false, { _ in noSpace }),
+            ("settings-5f-general-intel", .general, false, { _ in .unsupported }),
         ]
-        for (name, page, empty, polish, polishOn) in pages {
+        for (name, page, empty, polish) in pages {
             for lang in AppLanguage.allCases {
                 let settings = settingsModel(lang)
                 settings.polishState = polish(lang)
-                settings.settings.textPolish = polishOn
                 if !empty {
                     settings.settings.replacements = [Replacement(from: "my nah", to: "Mynah"),
                                                       Replacement(from: "um", to: "")]

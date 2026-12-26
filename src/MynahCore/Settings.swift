@@ -64,28 +64,11 @@ public struct AppSettings: Equatable, Sendable {
     public var speechModel: SpeechModel = .default
     /// Checked recognition languages per tinyasr model (key: model id); read via `languages(for:)` (R57).
     public var recognitionLanguages: [String: [String]] = [:]
-    /// Light correction of the final text by a local model before pasting (R58); on by default (0.7.3, was: off).
-    public var textPolish: Bool = true
-    /// Read from a 0.7.0–0.7.2 file with `textPolish: false`: those versions saved `false` whether or not the switch
-    /// was ever touched, so it is not yet known to be the user's choice (`resolveOldPolishDefault`). Not saved.
-    var polishOffFromOldDefault = false
     /// The user's polish instruction (2026-12-26); nil = the default one (`PolishPrompt.defaultInstruction`).
+    /// Text polish itself has no setting (0.7.4, R58): it always runs where the model can (Apple Silicon).
     public var polishInstruction: String? = nil
-    /// «Allow style changes»: the polished text may be rephrased; off = only light corrections pass the guard.
-    public var polishAllowStyleChanges: Bool = false
 
     public init() {}
-
-    /// The 0.7.3 default for a 0.7.0–0.7.2 file with polish off: kept off when the polish model is on disk (it was
-    /// turned on, downloaded, then off), otherwise turned on (the switch was never used). Returns true when this
-    /// file needed it, so the caller saves it; from then on a saved «off» is always the user's choice.
-    /// shortcut: a user who turned polish on and cancelled the download in 0.7.x gets it on again.
-    public mutating func resolveOldPolishDefault(modelInstalled: Bool) -> Bool {
-        guard polishOffFromOldDefault else { return false }
-        polishOffFromOldDefault = false
-        textPolish = !modelInstalled
-        return true
-    }
 
     /// What the instruction field shows: the user's text, or the default instruction until it is changed.
     public var polishInstructionText: String { polishInstruction ?? PolishPrompt.defaultInstruction }
@@ -98,9 +81,12 @@ public struct AppSettings: Equatable, Sendable {
 
     public mutating func resetPolishInstruction() { polishInstruction = nil }
 
-    /// What the polish step uses (a blank instruction means the default one).
+    /// What the polish step uses (a blank instruction means the default one). With the built-in instruction only light
+    /// corrections pass the guard; the user's own instruction may change the style (0.7.4: no separate switch).
     public var polishStyle: PolishStyle {
-        PolishStyle(instruction: polishInstruction, allowStyleChanges: polishAllowStyleChanges)
+        let custom = PolishPrompt.sanitizeInstruction(polishInstruction ?? "")
+        return PolishStyle(instruction: polishInstruction,
+                           allowStyleChanges: !custom.isEmpty && custom != PolishPrompt.defaultInstruction)
     }
 }
 
@@ -108,9 +94,8 @@ extension AppSettings: Codable {
     private enum Keys: String, CodingKey {
         case toggleHotkey, pushToTalkHotkey, cancelHotkey, sendHotkey, soundTheme, soundVolume,
             inputDeviceUID, mediaWhileRecording, recordingWindow, replacements, language, onboardingCompleted,
-            speechModel, recognitionLanguages, textPolish, polishInstruction, polishAllowStyleChanges
-        /// Written by 0.7.3+, where polish is on by default: a saved `textPolish: false` is then the user's choice.
-        case polishOnByDefault
+            speechModel, recognitionLanguages, polishInstruction
+        // Read by nothing since 0.7.4 (polish has no switches): `textPolish`, `polishOnByDefault`, `polishAllowStyleChanges`.
     }
 
     // Every key is optional: files from older versions keep their values, new ones get defaults.
@@ -138,11 +123,7 @@ extension AppSettings: Codable {
         speechModel = (try? c.decodeIfPresent(SpeechModel.self, forKey: .speechModel)) ?? d.speechModel
         recognitionLanguages = (try? c.decodeIfPresent([String: [String]].self, forKey: .recognitionLanguages))
             ?? d.recognitionLanguages
-        textPolish = (try? c.decodeIfPresent(Bool.self, forKey: .textPolish)) ?? d.textPolish
-        polishOffFromOldDefault = !textPolish && !c.contains(.polishOnByDefault)
         polishInstruction = try? c.decodeIfPresent(String.self, forKey: .polishInstruction)
-        polishAllowStyleChanges = (try? c.decodeIfPresent(Bool.self, forKey: .polishAllowStyleChanges))
-            ?? d.polishAllowStyleChanges
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -161,10 +142,7 @@ extension AppSettings: Codable {
         try c.encode(onboardingCompleted, forKey: .onboardingCompleted)
         try c.encode(speechModel, forKey: .speechModel)
         try c.encode(recognitionLanguages, forKey: .recognitionLanguages)
-        try c.encode(textPolish, forKey: .textPolish)
-        try c.encode(true, forKey: .polishOnByDefault)
         try c.encode(polishInstruction, forKey: .polishInstruction)
-        try c.encode(polishAllowStyleChanges, forKey: .polishAllowStyleChanges)
     }
 }
 

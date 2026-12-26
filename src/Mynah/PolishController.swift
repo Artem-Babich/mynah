@@ -3,8 +3,8 @@ import Foundation
 import MynahCore
 import MynahEngine
 
-/// Follows the «Text polish» switch (R58): on → download (if missing; after the speech model, with enough free
-/// space) and load the model, off → cancel the download or unload. Welcome, Settings and the menu show its state. Every change waits for the previous one, so quick on/off/on never races on the model.
+/// Downloads (if missing; after the speech model, with enough free space) and loads the polish model (R58; always on
+/// since 0.7.4, `apply(enabled: true)` at launch). Welcome and Settings show its state. Every change waits for the previous one, so quick on/off/on never races on the model.
 @MainActor
 final class PolishController {
     private static let directory = PolishModel.directory(support: AppPaths.support)
@@ -29,8 +29,6 @@ final class PolishController {
 
     init(report: @escaping (PolishState) -> Void) { self.report = report }
 
-    /// For the 0.7.3 settings migration (`AppSettings.resolveOldPolishDefault`).
-    static var isModelInstalled: Bool { ModelInstaller.isInstalled(PolishModel.file, in: directory) }
 
     /// «Retry» in Welcome and Settings: after a failed download or a full disk.
     func retry() {

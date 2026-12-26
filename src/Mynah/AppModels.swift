@@ -21,7 +21,7 @@ final class SettingsModel: ObservableObject {
     }
     /// True while the Shortcuts page is capturing a key combo: global hotkeys are paused.
     @Published var isCapturingShortcut = false
-    /// What the «Text polish» switch shows (R58); set by PolishController.
+    /// The polish model's state (R58), shown in Welcome and Settings; set by PolishController.
     @Published var polishState: PolishState = .off
     /// «Retry» next to a failed polish download (Welcome, Settings); set by the app to PolishController.retry.
     var retryPolish: () -> Void = {}
@@ -30,13 +30,7 @@ final class SettingsModel: ObservableObject {
 
     init(store: SettingsStore = SettingsStore(fileURL: AppPaths.settings)) {
         self.store = store
-        var settings = store.settings
-        // 0.7.3: polish on by default; a 0.7.x «off» is kept only when the user had turned it on and off.
-        if settings.resolveOldPolishDefault(modelInstalled: PolishController.isModelInstalled) {
-            Log.info("settings: polish \(settings.textPolish ? "on (0.7.3 default)" : "off (kept)")")
-            do { try store.update(settings) } catch { Log.info("settings save failed: \(error)") }
-        }
-        self.settings = settings
+        self.settings = store.settings  // 0.7.4: polish has no switch; an old «off» is simply not read
     }
 }
 

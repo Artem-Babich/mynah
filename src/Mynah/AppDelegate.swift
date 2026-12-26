@@ -131,14 +131,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             .store(in: &cancellables)
         settingsModel.retryPolish = { [weak self] in self?.polish.retry() }
-        // Text polish (R58): the switch downloads/loads or cancels/unloads the model.
-        settingsModel.$settings
-            .map(\.textPolish)
-            .removeDuplicates()
-            .sink { [weak self] enabled in
-                DispatchQueue.main.async { self?.polish.apply(enabled: enabled) }
-            }
-            .store(in: &cancellables)
+        // Text polish (R58) is always on (0.7.4): the model downloads after the speech model and loads.
+        DispatchQueue.main.async { [weak self] in self?.polish.apply(enabled: true) }
         // The polish instruction (R58): evaluated ahead once typing pauses.
         settingsModel.$settings
             .map(\.polishStyle)
@@ -345,8 +339,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             prepare: { raw in
                 TranscriptCleaner.clean(raw).flatMap { TranscriptCleaner.clean(VocabularyReplacer.apply($0, replacements)) }
             },
-            polish: { [weak self] text in
-                let enabled = await MainActor.run { self.map { $0.settings.textPolish && $0.polish.state == .ready } ?? false }
+            polish: { [controller = polish] text in
+                let enabled = await controller.state == .ready
                 return await PolishStep.run(text, enabled: enabled, protected: replacements.map(\.to),
                                             allowStyleChanges: style.allowStyleChanges) {
                     try await polisher.polish($0, style: style)
@@ -369,7 +363,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         livePolishPasses = 0
         committedText = ""
         streamText = ""
-        if showBar, settings.textPolish, polish.state == .ready {
+        if showBar, polish.state == .ready {
             let polisher = polish.polisher
             let style = settings.polishStyle
             livePolish = LivePolishLoop(
