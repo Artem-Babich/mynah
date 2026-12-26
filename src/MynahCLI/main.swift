@@ -9,10 +9,11 @@ import MynahEngine
 // mynah-cli [--model <id>] live <file>         — stream a file at real-time speed, print live updates
 // mynah-cli polish [text…]                    — text polish (R58): download/load the model, polish each line
 //                                               (arguments, or stdin lines), print the pasted text and timings
+// mynah-cli polish --eval <tsv>                — score polish on scripts/polish-eval.tsv (fixed / false edits / rejected)
 // <id>: parakeet-tdt-0.6b-v3 | tinyasr-en-ru-uk | tinyasr-bg-sr-hr-bs-sl-mk (tinyasr files: same folder as the app)
 
 let usage = "usage: mynah-cli [--model <\(SpeechModel.allCases.map(\.rawValue).joined(separator: "|"))>] "
-    + "download | transcribe <audio-file> | live <audio-file> | polish [text]"
+    + "download | transcribe <audio-file> | live <audio-file> | polish [text] | polish --eval <tsv>"
 var args = Array(CommandLine.arguments.dropFirst())
 var model = SpeechModel.default
 if let i = args.firstIndex(of: "--model") {
@@ -42,6 +43,11 @@ if command == "polish" {
     } catch {
         FileHandle.standardError.write(Data("error: \(error.localizedDescription)\n".utf8))
         exit(1)
+    }
+    if args.count > 2, args[1] == "--eval" {
+        await polishEval(path: args[2], polisher: polisher)
+        await polisher.unload()
+        exit(0)
     }
     let lines = args.count > 1 ? [args.dropFirst().joined(separator: " ")] : Array(AnyIterator { readLine() })
     for line in lines where !line.isEmpty {
@@ -111,4 +117,47 @@ do {
 } catch {
     FileHandle.standardError.write(Data("error: \(error.localizedDescription)\n".utf8))
     exit(1)
+}
+
+/// `polish --eval <tsv>` (scripts/polish-eval.tsv): polishes each line with the real model and counts, by words
+/// (punctuation and case ignored): fixed, missed (left as heard), false edits (pasted words that are neither the
+/// expected nor the heard ones), rejected by the guard; plus the time per phrase.
+func polishEval(path: String, polisher: TextPolisher) async {
+    func words(_ s: String) -> [String] {
+        s.lowercased().replacingOccurrences(of: "ё", with: "е").split(whereSeparator: { !$0.isLetter && !$0.isNumber && $0 != "'" }).map(String.init)
+    }
+    guard let content = try? String(contentsOfFile: path, encoding: .utf8) else {
+        print("cannot read \(path)")
+        return
+    }
+    var counts: [String: Int] = [:]
+    var times: [Double] = []
+    for line in content.split(separator: "\n") where !line.hasPrefix("#") {
+        let cols = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+        guard cols.count == 3 else { continue }
+        let (kind, heard, expected) = (cols[0], cols[1], cols[2])
+        let t = Date()
+        let result = await PolishStep.run(heard, enabled: true) { text in try await polisher.polish(text) }
+        times.append(Date().timeIntervalSince(t))
+        let verdict: String
+        if result.outcome == .rejected {
+            verdict = "rejected"
+        } else if result.outcome != .polished {
+            verdict = result.outcome.rawValue
+        } else if words(result.text) == words(expected) {
+            verdict = kind == "fix" ? "fixed" : "kept"
+        } else if words(result.text) == words(heard) {
+            verdict = "missed"
+        } else {
+            verdict = "false-edit"
+        }
+        counts["\(kind) \(verdict)", default: 0] += 1
+        print(String(format: "%-14@ %.2fs | %@ -> %@", "\(kind) \(verdict)" as NSString, times.last!, heard, result.text))
+        if verdict == "rejected", let raw = try? await polisher.polish(heard) { print("               model said: \(raw)") }
+    }
+    let sorted = times.sorted()
+    print("\n" + counts.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }.joined(separator: ", "))
+    if !sorted.isEmpty {
+        print(String(format: "time per phrase: median %.2fs, max %.2fs", sorted[sorted.count / 2], sorted.last!))
+    }
 }
