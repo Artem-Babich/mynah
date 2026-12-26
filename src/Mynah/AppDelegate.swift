@@ -535,6 +535,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
         menu.addItem(modelMenuItem())
         menu.addItem(polishMenuItem())
+        if settingsModel.polishState.canRetry { addItem(menu, L.t(.menuRetryPolish), #selector(retryPolish)) }
         addItem(menu, L.t(.menuSettings), #selector(openSettings), key: ",")
         addItem(menu, L.t(.menuHowToUse), #selector(openWelcome))
         addItem(menu, L.t(.menuOpenHistory), #selector(openHistory))
@@ -582,6 +583,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return item
     }
 
+    @objc private func retryPolish() { polish.retry() }
+
     @objc private func togglePolish() {
         settingsModel.settings.textPolish.toggle()  // saved; the settings observer loads or unloads the model
     }
@@ -607,9 +610,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func openAccessibility() {
         Paster.requestAccessibility()
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-            NSWorkspace.shared.open(url)
-        }
+        welcomeWindow.model.openSystemSettings(for: .accessibility)  // with the guide next to it (R42)
     }
 
     @objc private func clearError() {

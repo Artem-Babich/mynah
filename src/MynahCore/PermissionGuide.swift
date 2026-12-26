@@ -69,18 +69,27 @@ public enum PermissionGuide {
     }
 }
 
-/// When the guide is shown: at once when Welcome opens System Settings; after «Allow Accessibility» (macOS's own
-/// alert may open System Settings) only once a System Settings window is on screen. Granted → a short ✅, then
+/// When the guide is shown: at once when Welcome opens System Settings (centred until its window shows up); after
+/// «Allow Accessibility» (macOS's own alert may open System Settings) only once a System Settings window is on
+/// screen. When that window goes away (closed, minimised, another Space) the guide hides and waits for it, at most
+/// `waitLimit`. Granted → a short ✅, then
 /// hidden. The ✕ hides it for good (until Welcome opens System Settings again).
 public struct PermissionGuideState: Equatable, Sendable {
     public enum Phase: Equatable, Sendable { case hidden, waitingForSettings, guiding, granted(at: Date) }
 
     public static let grantedHold: TimeInterval = 1.5
+    /// Waiting for a System Settings window gives up after this long.
+    public static let waitLimit: TimeInterval = 600
 
     public private(set) var permission: GuidePermission?
     public private(set) var phase: Phase = .hidden
     /// True for the one tick on which the permission became granted (the app brings Welcome to the front).
     public private(set) var justGranted = false
+    /// The System Settings window was on screen since the guide appeared: when it goes, the guide goes too.
+    private var sawWindow = false
+    private var waitingSince: Date?
+    /// ✕ was clicked: only Welcome's «Open System Settings» shows the guide again.
+    private var dismissed = false
 
     public init() {}
 
@@ -100,16 +109,22 @@ public struct PermissionGuideState: Equatable, Sendable {
     public mutating func openedSettings(for permission: GuidePermission) {
         self.permission = permission
         phase = .guiding
+        sawWindow = false
+        dismissed = false
     }
 
     /// «Allow Accessibility»: wait for System Settings to open.
     public mutating func requested(_ permission: GuidePermission) {
-        guard phase != .guiding else { return }
+        guard phase != .guiding, !dismissed else { return }
         self.permission = permission
         phase = .waitingForSettings
+        waitingSince = nil
     }
 
-    public mutating func close() { phase = .hidden }
+    public mutating func close() {
+        phase = .hidden
+        dismissed = true
+    }
 
     /// Called about twice a second while not hidden.
     public mutating func tick(granted: Bool, settingsWindowFound: Bool, now: Date) {
@@ -118,11 +133,23 @@ public struct PermissionGuideState: Equatable, Sendable {
         case .hidden:
             break
         case .waitingForSettings:
-            if granted { phase = .hidden } else if settingsWindowFound { phase = .guiding }
+            let since = waitingSince ?? now
+            waitingSince = since
+            if granted || now.timeIntervalSince(since) >= Self.waitLimit {
+                phase = .hidden
+            } else if settingsWindowFound {
+                phase = .guiding
+                sawWindow = true
+            }
         case .guiding:
             if granted {
                 phase = .granted(at: now)
                 justGranted = true
+            } else if settingsWindowFound {
+                sawWindow = true
+            } else if sawWindow {  // closed, minimised or on another Space: hide until it is back
+                phase = .waitingForSettings
+                waitingSince = now
             }
         case .granted(let at):
             if now.timeIntervalSince(at) >= Self.grantedHold { phase = .hidden }

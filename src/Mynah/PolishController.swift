@@ -56,22 +56,21 @@ final class PolishController {
             return
         }
         let installed = ModelInstaller.isInstalled(PolishModel.file, in: Self.directory)
-        switch PolishDownload.start(installed: installed, speechModelSettled: speechModelSettled,
-                                    freeBytes: installed ? nil : Self.freeBytes()) {
-        case .waitForSpeechModel:
+        if PolishDownload.start(installed: installed, speechModelSettled: speechModelSettled, freeBytes: nil)
+            == .waitForSpeechModel {
             state = .waiting
             return
-        case .noSpace(let needed, let available):
-            Log.info("polish download not started: \(available) bytes free, \(needed) needed")
-            state = .noSpace(needed: needed, available: available)
-            return
-        case .load, .download:
-            break
         }
         state = .loading
         task = Task { [weak self] in
-            await previous?.value
+            await previous?.value  // a cancelled download has deleted its partial file by now, so free space is real
             let installed = await polisher.isInstalled
+            if case .noSpace(let needed, let available) = PolishDownload.start(
+                installed: installed, speechModelSettled: true, freeBytes: installed ? nil : Self.freeBytes()) {
+                Log.info("polish download not started: \(available) bytes free, \(needed) needed")
+                self?.update(.noSpace(needed: needed, available: available), generation)
+                return
+            }
             if !installed { self?.update(.downloading(0), generation) }
             do {
                 let t0 = Date()
@@ -83,7 +82,7 @@ final class PolishController {
             } catch {
                 if Task.isCancelled { return }  // switched off meanwhile; a cancelled download leaves nothing behind
                 Log.info("polish model failed: \(error)")
-                self?.update(.failed(error.localizedDescription), generation)
+                self?.update(.failed(L.downloadError(error)), generation)
             }
         }
     }
@@ -111,7 +110,7 @@ final class PolishController {
     }
 
     /// Free space for important downloads on the home volume; nil when it cannot be read.
-    private static func freeBytes() -> Int64? {
+    nonisolated private static func freeBytes() -> Int64? {
         try? AppPaths.support.deletingLastPathComponent()
             .resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
             .volumeAvailableCapacityForImportantUsage

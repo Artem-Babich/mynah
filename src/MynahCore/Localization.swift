@@ -28,6 +28,16 @@ public enum L {
         String(format: "%.1f", locale: language.locale, Double(bytes) / 1_000_000_000)
     }
 
+    /// A download error as shown to the user: no network → our own text in the interface language (the system's
+    /// text comes in the macOS language); anything else keeps its own description.
+    public static func downloadError(_ error: Error, _ language: AppLanguage = current) -> String {
+        let e = error as NSError
+        let offline = [NSURLErrorNotConnectedToInternet, NSURLErrorNetworkConnectionLost, NSURLErrorDataNotAllowed,
+                       NSURLErrorCannotFindHost, NSURLErrorCannotConnectToHost, NSURLErrorTimedOut]
+        if e.domain == NSURLErrorDomain, offline.contains(e.code) { return t(.errNoInternet, language) }
+        return error.localizedDescription
+    }
+
     private static func table(_ language: AppLanguage) -> [Key: String] {
         language == .en ? en : ru
     }
@@ -69,7 +79,7 @@ public enum L {
         case polishWaiting, polishNoSpace, polishRetry, polishSkip, polishTurnOn
         case stepPolishTitle, stepPolishHint, stepPolishReady, stepPolishOff
         // permission guide next to System Settings (0.7.3)
-        case guideTitle, guideNotInList, guideClose
+        case guideTitle, guideNotInList, guideClose, guidePicture, errNoInternet, menuRetryPolish, polishProgressLabel
         // durations
         case durationUnderMinute, durationMinutes, durationHours, durationHoursMinutes
         // welcome checklist
@@ -181,7 +191,7 @@ public enum L {
         .recognitionLanguages: "Recognition languages",
         .recognitionLanguagesHint: "Mynah recognizes speech only in the checked languages. At least one stays checked.",
         .textPolish: "Text polish",
-        .textPolishHint: "Before pasting, a local model adds punctuation and capitals and removes fillers (um, uh) and repeated words. By default it does not rephrase; it never translates, and the text stays on this Mac. Downloads a %d MB model once. If the model is not ready or slow, the text is pasted as recognized.",
+        .textPolishHint: "Before pasting, a local model adds punctuation and capitals and removes fillers (um, uh) and repeated words. By default it does not rephrase; it never translates, and the text stays on this Mac. Downloads a %@ GB model once. If the model is not ready or slow, the text is pasted as recognized.",
         .polishDownloading: "Downloading model… %d%%",
         .polishLoading: "Loading model…",
         .polishFailed: "Model error: %@",
@@ -199,6 +209,10 @@ public enum L {
         .guideTitle: "Turn on Mynah in Privacy & Security → %@",
         .guideNotInList: "Not in the list? Click + below it, or drag this icon into the list.",
         .guideClose: "Close",
+        .guidePicture: "Picture: System Settings, Privacy & Security, %@, the Mynah switch",
+        .errNoInternet: "No internet connection",
+        .menuRetryPolish: "Retry polish model download",
+        .polishProgressLabel: "Text polish model download",
         .polishInstruction: "Polish instruction",
         .polishInstructionReset: "Reset to default",
         .polishInstructionCount: "%d / %d",
@@ -344,7 +358,7 @@ public enum L {
         .recognitionLanguages: "Языки распознавания",
         .recognitionLanguagesHint: "Mynah распознаёт речь только на отмеченных языках. Хотя бы один остаётся отмеченным.",
         .textPolish: "Полировка текста",
-        .textPolishHint: "Перед вставкой локальная модель расставляет знаки препинания и заглавные буквы, убирает слова-паразиты (э, ну) и повторы. По умолчанию не перефразирует; никогда не переводит, текст не покидает этот Mac. Один раз скачивает модель на %d МБ. Если модель не готова или медлит, вставляется распознанный текст.",
+        .textPolishHint: "Перед вставкой локальная модель расставляет знаки препинания и заглавные буквы, убирает слова-паразиты (э, ну) и повторы. По умолчанию не перефразирует; никогда не переводит, текст не покидает этот Mac. Один раз скачивает модель на %@ ГБ. Если модель не готова или медлит, вставляется распознанный текст.",
         .polishDownloading: "Загрузка модели… %d%%",
         .polishLoading: "Загрузка модели…",
         .polishFailed: "Ошибка модели: %@",
@@ -362,6 +376,10 @@ public enum L {
         .guideTitle: "Включите Mynah в Privacy & Security → %@",
         .guideNotInList: "Нет в списке? Нажмите + под ним или перетащите эту иконку в список.",
         .guideClose: "Закрыть",
+        .guidePicture: "Картинка: System Settings, Privacy & Security, %@, переключатель Mynah",
+        .errNoInternet: "Нет подключения к интернету",
+        .menuRetryPolish: "Повторить загрузку модели полировки",
+        .polishProgressLabel: "Загрузка модели полировки",
         .polishInstruction: "Инструкция для полировки",
         .polishInstructionReset: "Сбросить",
         .polishInstructionCount: "%d / %d",

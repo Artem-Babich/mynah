@@ -11,14 +11,16 @@ enum Snapshots {
     static func render(to folder: String) {
         let dir = URL(fileURLWithPath: folder, isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let failed = PolishState.failed("The Internet connection appears to be offline.")
+        let offline = NSError(domain: NSURLErrorDomain, code: NSURLErrorNotConnectedToInternet)
+        let failedEN = PolishState.failed(L.downloadError(offline, .en))
+        let failedRU = PolishState.failed(L.downloadError(offline, .ru))
         let welcome: [(String, AppLanguage, ModelStatus, PolishState)] = [
             ("welcome-1-downloading", .en, .ready, .downloading(0.42)),
             ("welcome-1-downloading", .ru, .ready, .downloading(0.42)),
             ("welcome-2-ready", .en, .ready, .ready),
             ("welcome-2-ready", .ru, .ready, .ready),
-            ("welcome-3-error", .en, .ready, failed),
-            ("welcome-3-error", .ru, .ready, failed),
+            ("welcome-3-error", .en, .ready, failedEN),
+            ("welcome-3-error", .ru, .ready, failedRU),
             ("welcome-4-waiting-for-speech-model", .en, .loading(0.63), .waiting),
             ("welcome-5-no-space", .ru, .ready, .noSpace(needed: PolishDownload.requiredFreeBytes, available: 1_800_000_000)),
             ("welcome-6-skipped", .en, .ready, .off),
@@ -33,7 +35,7 @@ enum Snapshots {
         }
         for lang in AppLanguage.allCases {
             let settings = settingsModel(lang)
-            settings.polishState = failed
+            settings.polishState = lang == .en ? failedEN : failedRU
             write(GeneralPage(model: settings), size: CGSize(width: 560, height: 520),
                   to: dir.appendingPathComponent("settings-general-error-\(lang.rawValue).png"))
         }

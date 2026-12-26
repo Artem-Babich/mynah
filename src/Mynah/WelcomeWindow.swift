@@ -89,7 +89,9 @@ final class WelcomeWindowController: NSObject, NSWindowDelegate {
         self.openSettings = openSettings
         super.init()
         model.onNeedsFocus = { [weak self] in self?.bringToFront() }
-        model.guide.onGranted = { [weak self] in self?.bringToFront() }
+        model.guide.onGranted = { [weak self] in
+            if self?.window?.isVisible == true { self?.bringToFront() }
+        }
     }
 
     func show() {
@@ -345,6 +347,7 @@ private struct PolishModelRow: View {
                     .fixedSize(horizontal: false, vertical: true)
                 if list.polishCanSkip {
                     Button(L.t(.polishSkip, lang), action: onSkip).buttonStyle(.link).font(.caption)
+                        .accessibilityLabel("\(L.t(.polishSkip, lang)): \(OnboardingChecklist.polishTitle(lang))")
                 }
             }
             Spacer(minLength: 8)
@@ -361,7 +364,7 @@ private struct PolishModelRow: View {
             Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 18)).foregroundStyle(.orange)
         default:
             Image(systemName: "sparkles").font(.system(size: 16)).foregroundStyle(Color.accentColor)
-                .frame(width: 20)
+                .frame(width: 20).accessibilityHidden(true)
         }
     }
 
@@ -375,7 +378,7 @@ private struct PolishModelRow: View {
             ProgressView().controlSize(.small)
         case (.inProgress(let p), _):
             HStack(spacing: 8) {
-                ProgressView(value: p).frame(width: 110)
+                ProgressView(value: p).frame(width: 110).accessibilityLabel(L.t(.polishProgressLabel, lang))
                 Text("\(Int(p * 100))%").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             }
         case (.failed, _):

@@ -137,13 +137,14 @@ final class GuideContent: ObservableObject {
 struct PermissionGuideView: View {
     @ObservedObject var content: GuideContent
     let onClose: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var lang: AppLanguage { content.language }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 10) {
-                Image(nsImage: GuideIcon.image).resizable().frame(width: 28, height: 28)
+                Image(nsImage: GuideIcon.image).resizable().frame(width: 28, height: 28).accessibilityHidden(true)
                 Text(PermissionGuide.title(content.permission, lang))
                     .font(.system(size: 13, weight: .semibold))
                     .fixedSize(horizontal: false, vertical: true)
@@ -156,6 +157,8 @@ struct PermissionGuideView: View {
             }
             ZStack {
                 SettingsMiniature(permission: content.permission, granted: content.granted)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(L.f(.guidePicture, lang, PermissionGuide.pane(content.permission)))
                 if content.granted {
                     VStack(spacing: 6) {
                         Image(systemName: "checkmark.circle.fill").font(.system(size: 44)).foregroundStyle(.green)
@@ -163,7 +166,7 @@ struct PermissionGuideView: View {
                     }
                     .padding(18)
                     .background(RoundedRectangle(cornerRadius: 14).fill(.regularMaterial))
-                    .transition(.scale.combined(with: .opacity))
+                    .transition(reduceMotion ? .opacity : .scale.combined(with: .opacity))
                 }
             }
             if let notInList = PermissionGuide.notInList(content.permission, lang), !content.granted {
@@ -172,6 +175,7 @@ struct PermissionGuideView: View {
                     Image(nsImage: GuideIcon.image).resizable().frame(width: 36, height: 36)
                         .onDrag { NSItemProvider(contentsOf: Bundle.main.bundleURL) ?? NSItemProvider() }
                         .help("Mynah.app")
+                        .accessibilityLabel("Mynah.app")
                     Text(notInList).font(.caption).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }

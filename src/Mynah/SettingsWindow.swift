@@ -425,7 +425,7 @@ struct GeneralPage: View {
                     .disabled(model.polishState == .unsupported)
                 if case .downloading(let p) = model.polishState {
                     HStack {
-                        ProgressView(value: p)
+                        ProgressView(value: p).accessibilityLabel(L.t(.polishProgressLabel, lang))
                         Button(L.t(.polishCancelDownload, lang)) { model.settings.textPolish = false }
                     }
                 }
@@ -440,11 +440,12 @@ struct GeneralPage: View {
                     }
                 }
             } footer: {
-                Text(L.f(.textPolishHint, lang, PolishModel.downloadMB)).font(.caption).foregroundStyle(.secondary)
+                Text(L.f(.textPolishHint, lang, L.gigabytes(Int64(PolishModel.file.compressedBytes), lang)))
+                    .font(.caption).foregroundStyle(.secondary)
             }
 
             // R58 (2026-12-26): the user's instruction (the built-in frame around it is not editable) and the style switch.
-            if model.settings.textPolish {
+            if model.settings.textPolish, model.polishState != .unsupported {
                 PolishInstructionSection(model: model)
             }
 

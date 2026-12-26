@@ -174,4 +174,21 @@ struct PolishDefaultTests {
     func intelNoRow() {
         #expect(checklist(.unsupported).polishStep == nil)
     }
+
+    @Test("a download that fails for lack of internet says so in the interface language, other errors keep their text")
+    func offlineMessage() {
+        let offline = NSError(domain: NSURLErrorDomain, code: NSURLErrorNotConnectedToInternet)
+        #expect(L.downloadError(offline, .en) == "No internet connection")
+        #expect(L.downloadError(offline, .ru) == "Нет подключения к интернету")
+        let lost = NSError(domain: NSURLErrorDomain, code: NSURLErrorNetworkConnectionLost)
+        #expect(L.downloadError(lost, .ru) == "Нет подключения к интернету")
+        let other = NSError(domain: "x", code: 1, userInfo: [NSLocalizedDescriptionKey: "HTTP 500"])
+        #expect(L.downloadError(other, .en) == "HTTP 500")
+    }
+
+    @Test("Settings → General names the polish model size the same way as Welcome (2.5 GB)")
+    func sameSizeInSettings() {
+        #expect(L.f(.textPolishHint, .en, L.gigabytes(Int64(PolishModel.file.compressedBytes), .en)).contains("2.5 GB"))
+        #expect(L.f(.textPolishHint, .ru, L.gigabytes(Int64(PolishModel.file.compressedBytes), .ru)).contains("2,5 ГБ"))
+    }
 }

@@ -76,6 +76,48 @@ struct PermissionGuideTests {
         #expect(!g.isVisible)
     }
 
+    @Test("after ✕, asking for Accessibility again does not bring the guide back; «Open System Settings» does")
+    func closeHoldsUntilOpenedAgain() {
+        var g = PermissionGuideState()
+        g.openedSettings(for: .accessibility)
+        g.close()
+        g.requested(.accessibility)
+        g.tick(granted: false, settingsWindowFound: true, now: t0)
+        #expect(!g.isVisible)
+        g.openedSettings(for: .accessibility)
+        #expect(g.isVisible)
+    }
+
+    @Test("when System Settings is closed, minimised or on another Space, the guide hides and comes back with the window")
+    func followsWindowAway() {
+        var g = PermissionGuideState()
+        g.openedSettings(for: .accessibility)
+        g.tick(granted: false, settingsWindowFound: true, now: t0)
+        g.tick(granted: false, settingsWindowFound: false, now: t0)
+        #expect(!g.isVisible)
+        g.tick(granted: false, settingsWindowFound: true, now: t0.addingTimeInterval(5))
+        #expect(g.isVisible)
+    }
+
+    @Test("right after «Open System Settings» the guide stays (centred) until the System Settings window shows up")
+    func staysWhileSettingsOpens() {
+        var g = PermissionGuideState()
+        g.openedSettings(for: .accessibility)
+        g.tick(granted: false, settingsWindowFound: false, now: t0)
+        #expect(g.isVisible)
+    }
+
+    @Test("a guide waiting for System Settings gives up after 10 minutes")
+    func waitingExpires() {
+        var g = PermissionGuideState()
+        g.requested(.accessibility)
+        g.tick(granted: false, settingsWindowFound: false, now: t0)
+        g.tick(granted: false, settingsWindowFound: false, now: t0.addingTimeInterval(PermissionGuideState.waitLimit))
+        #expect(g.phase == .hidden)
+        g.tick(granted: false, settingsWindowFound: true, now: t0.addingTimeInterval(PermissionGuideState.waitLimit + 1))
+        #expect(!g.isVisible)
+    }
+
     // MARK: where it sits
 
     private let screen = CGRect(x: 0, y: 0, width: 1800, height: 1100)
