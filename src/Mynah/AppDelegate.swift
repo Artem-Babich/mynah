@@ -45,6 +45,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         didSet {
             refreshIcon()
             syncWelcomeModel()
+            // The polish model downloads after the speech model (0.7.3), so dictation is available first.
+            if case .loading = status {} else { polish.speechModelSettled = true }
             if isBusy(oldValue), !isBusy(status) {
                 DispatchQueue.main.async { [weak self] in self?.applyPendingModel() }
             }
@@ -123,6 +125,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self.engine.setLanguages(settings.languages(for: self.activeModel))
             }
             .store(in: &cancellables)
+        settingsModel.retryPolish = { [weak self] in self?.polish.retry() }
         // Text polish (R58): the switch downloads/loads or cancels/unloads the model.
         settingsModel.$settings
             .map(\.textPolish)
@@ -532,6 +535,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
         menu.addItem(modelMenuItem())
         menu.addItem(polishMenuItem())
+        if settingsModel.polishState.canRetry { addItem(menu, L.t(.menuRetryPolish), #selector(retryPolish)) }
         addItem(menu, L.t(.menuSettings), #selector(openSettings), key: ",")
         addItem(menu, L.t(.menuHowToUse), #selector(openWelcome))
         addItem(menu, L.t(.menuOpenHistory), #selector(openHistory))
@@ -575,9 +579,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // No action = greyed out (the menu enables every item whose target handles its action).
         let item = NSMenuItem(title: title, action: state == .unsupported ? nil : #selector(togglePolish), keyEquivalent: "")
         item.target = self
-        item.state = settings.textPolish ? .on : .off
+        item.state = settings.textPolish && state != .unsupported ? .on : .off
         return item
     }
+
+    @objc private func retryPolish() { polish.retry() }
 
     @objc private func togglePolish() {
         settingsModel.settings.textPolish.toggle()  // saved; the settings observer loads or unloads the model
@@ -604,9 +610,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func openAccessibility() {
         Paster.requestAccessibility()
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-            NSWorkspace.shared.open(url)
-        }
+        welcomeWindow.model.openSystemSettings(for: .accessibility)  // with the guide next to it (R42)
     }
 
     @objc private func clearError() {

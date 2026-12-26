@@ -509,8 +509,13 @@ private final class Once<T: Sendable>: @unchecked Sendable {
 }
 
 /// What the «Text polish» switch shows next to it (Settings → General, menu).
+/// Shown in the Welcome window's step 3 too (0.7.3).
 public enum PolishState: Equatable, Sendable {
     case off, downloading(Double), loading, ready, failed(String), unsupported
+    /// The model is missing and its download waits for the speech model (0.7.3).
+    case waiting
+    /// Too little free disk space to start the download (0.7.3).
+    case noSpace(needed: Int64, available: Int64)
 
     public func detail(_ language: AppLanguage) -> String? {
         switch self {
@@ -519,6 +524,40 @@ public enum PolishState: Equatable, Sendable {
         case .loading: return L.t(.polishLoading, language)
         case .failed(let reason): return L.f(.polishFailed, language, reason)
         case .unsupported: return L.t(.polishUnsupported, language)
+        case .waiting: return L.t(.polishWaiting, language)
+        case .noSpace(let needed, let available):
+            return L.f(.polishNoSpace, language, L.gigabytes(needed, language), L.gigabytes(available, language))
         }
+    }
+
+    /// «Retry» is offered (Welcome, Settings).
+    public var canRetry: Bool {
+        switch self {
+        case .failed, .noSpace: return true
+        default: return false
+        }
+    }
+}
+
+/// When the polish model's download may start (0.7.3).
+public enum PolishDownload {
+    /// Free space kept beyond the model itself, so the download never fills the disk.
+    public static let spareBytes: Int64 = 1_500_000_000
+    public static var requiredFreeBytes: Int64 { Int64(PolishModel.file.compressedBytes) + spareBytes }
+
+    public enum Start: Equatable, Sendable {
+        case load, download, waitForSpeechModel
+        case noSpace(needed: Int64, available: Int64)
+    }
+
+    /// `speechModelSettled`: the speech model is ready or failed — it downloads first, so dictation comes first.
+    /// `freeBytes`: nil when the free space cannot be read (the download then starts).
+    public static func start(installed: Bool, speechModelSettled: Bool, freeBytes: Int64?) -> Start {
+        if installed { return .load }
+        if !speechModelSettled { return .waitForSpeechModel }
+        if let freeBytes, freeBytes < requiredFreeBytes {
+            return .noSpace(needed: requiredFreeBytes, available: freeBytes)
+        }
+        return .download
     }
 }

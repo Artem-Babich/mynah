@@ -13,13 +13,16 @@ final class WelcomeModel: ObservableObject {
     @Published var accessibility: Bool = Paster.isTrusted
     @Published var model: ModelStatus = .loading(0)
     @Published var accessibilityRequested = false
+    /// The guide next to System Settings (0.7.3).
+    let guide = PermissionGuideController()
     /// Brings the window back to the front. Fired when the microphone prompt is answered and when
     /// Accessibility flips to granted: macOS hands focus back to the previous app after system dialogs.
     var onNeedsFocus: (() -> Void)?
 
     /// `speechModel`: the setting (also changed from the menu and Settings).
-    func checklist(_ speechModel: SpeechModel) -> OnboardingChecklist {
-        OnboardingChecklist(microphone: microphone, accessibility: accessibility, model: model, speechModel: speechModel)
+    func checklist(_ speechModel: SpeechModel, polish: PolishState) -> OnboardingChecklist {
+        OnboardingChecklist(microphone: microphone, accessibility: accessibility, model: model, speechModel: speechModel,
+                            polish: polish)
     }
 
     func refresh() {
@@ -40,7 +43,7 @@ final class WelcomeModel: ObservableObject {
                 }
             }
         case .denied:
-            Self.openPrivacyPane("Privacy_Microphone")
+            openSystemSettings(for: .microphone)
         case .granted:
             break
         }
@@ -49,6 +52,13 @@ final class WelcomeModel: ObservableObject {
     func requestAccessibility() {
         accessibilityRequested = true
         Paster.requestAccessibility()  // adds Mynah to the list and offers "Open System Settings"
+        guide.requested(.accessibility)
+    }
+
+    /// Opens the pane and shows the guide next to it.
+    func openSystemSettings(for permission: GuidePermission) {
+        Self.openPrivacyPane(permission == .accessibility ? "Privacy_Accessibility" : "Privacy_Microphone")
+        guide.openedSettings(for: permission)
     }
 
     static func currentMicrophone() -> PermissionStatus {
@@ -79,12 +89,15 @@ final class WelcomeWindowController: NSObject, NSWindowDelegate {
         self.openSettings = openSettings
         super.init()
         model.onNeedsFocus = { [weak self] in self?.bringToFront() }
+        model.guide.onGranted = { [weak self] in
+            if self?.window?.isVisible == true { self?.bringToFront() }
+        }
     }
 
     func show() {
         if window == nil {
             let w = NSWindow(
-                contentRect: CGRect(x: 0, y: 0, width: 600, height: 720),
+                contentRect: CGRect(x: 0, y: 0, width: 600, height: 780),
                 styleMask: [.titled, .closable, .fullSizeContentView],
                 backing: .buffered, defer: false)
             w.titlebarAppearsTransparent = true
@@ -124,7 +137,7 @@ final class WelcomeWindowController: NSObject, NSWindowDelegate {
 
 // MARK: view
 
-private struct WelcomeView: View {
+struct WelcomeView: View {
     @ObservedObject var model: WelcomeModel
     @ObservedObject var settings: SettingsModel
     let onOpenSettings: () -> Void
@@ -148,7 +161,7 @@ private struct WelcomeView: View {
     private var toggle: String { settings.settings.toggleHotkey?.label ?? "—" }
 
     var body: some View {
-        let list = model.checklist(settings.settings.speechModel)
+        let list = model.checklist(settings.settings.speechModel, polish: settings.polishState)
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 HStack(spacing: 16) {
@@ -176,7 +189,7 @@ private struct WelcomeView: View {
                         HStack {
                             if model.accessibilityRequested {
                                 Button(L.t(.openSystemSettings, lang)) {
-                                    WelcomeModel.openPrivacyPane("Privacy_Accessibility")
+                                    model.openSystemSettings(for: .accessibility)
                                 }
                             }
                             Button(L.t(.stepAxButton, lang)) { model.requestAccessibility() }
@@ -193,6 +206,15 @@ private struct WelcomeView: View {
                     }
                     .padding(.leading, 38)
                     .padding(.bottom, 14)
+                    // Step 3's second download (0.7.3): right after the speech model; never blocks dictation.
+                    if let step = list.polishStep {
+                        Divider().padding(.leading, 38)
+                        PolishModelRow(list: list, step: step, lang: lang,
+                                       onSkip: { settings.settings.textPolish = false },
+                                       onTurnOn: { settings.settings.textPolish = true },
+                                       onRetry: { settings.retryPolish() })
+                            .padding(.leading, 38)
+                    }
                 }
                 .padding(.horizontal, 16)
                 .background(RoundedRectangle(cornerRadius: 12).fill(.quaternary.opacity(0.5)))
@@ -236,7 +258,7 @@ private struct WelcomeView: View {
             }
             .padding(28)
         }
-        .frame(width: 600, height: 720)
+        .frame(width: 600, height: 780)
     }
 
     /// Writes the same `speechModel` setting as the menu and Settings; the app then loads that model (R53).
@@ -300,6 +322,70 @@ private struct StepRow<Action: View>: View {
                 Text("\(Int(p * 100))%").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             }
         case .locked, .failed:
+            EmptyView()
+        }
+    }
+}
+
+/// «Text polish model (2.5 GB)»: progress, ✅, error with «Retry», or «off» with «Turn on»; «Skip» while it is
+/// not ready turns polish off and cancels the download in one click.
+private struct PolishModelRow: View {
+    let list: OnboardingChecklist
+    let step: StepState
+    let lang: AppLanguage
+    let onSkip: () -> Void
+    let onTurnOn: () -> Void
+    let onRetry: () -> Void
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            badge
+            VStack(alignment: .leading, spacing: 3) {
+                Text(OnboardingChecklist.polishTitle(lang)).font(.system(size: 13, weight: .semibold))
+                Text(list.polishHint(lang)).font(.caption)
+                    .foregroundStyle(list.polish.canRetry ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                    .fixedSize(horizontal: false, vertical: true)
+                if list.polishCanSkip {
+                    Button(L.t(.polishSkip, lang), action: onSkip).buttonStyle(.link).font(.caption)
+                        .accessibilityLabel("\(L.t(.polishSkip, lang)): \(OnboardingChecklist.polishTitle(lang))")
+                }
+            }
+            Spacer(minLength: 8)
+            trailing
+        }
+        .padding(.vertical, 12)
+    }
+
+    @ViewBuilder private var badge: some View {
+        switch step {
+        case .done:
+            Image(systemName: "checkmark.circle.fill").font(.system(size: 20)).foregroundStyle(.green)
+        case .failed:
+            Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 18)).foregroundStyle(.orange)
+        default:
+            Image(systemName: "sparkles").font(.system(size: 16)).foregroundStyle(Color.accentColor)
+                .frame(width: 20).accessibilityHidden(true)
+        }
+    }
+
+    @ViewBuilder private var trailing: some View {
+        switch (step, list.polish) {
+        case (.done, _):
+            Text(L.t(.stepDone, lang)).foregroundStyle(.green)
+        case (_, .waiting):
+            EmptyView()
+        case (_, .loading):
+            ProgressView().controlSize(.small)
+        case (.inProgress(let p), _):
+            HStack(spacing: 8) {
+                ProgressView(value: p).frame(width: 110).accessibilityLabel(L.t(.polishProgressLabel, lang))
+                Text("\(Int(p * 100))%").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            }
+        case (.failed, _):
+            Button(L.t(.polishRetry, lang), action: onRetry)
+        case (.active, _):
+            Button(L.t(.polishTurnOn, lang), action: onTurnOn)
+        case (.locked, _):
             EmptyView()
         }
     }

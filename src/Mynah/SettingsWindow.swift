@@ -373,7 +373,7 @@ private struct PolishInstructionSection: View {
     }
 }
 
-private struct GeneralPage: View {
+struct GeneralPage: View {
     @ObservedObject var model: SettingsModel
     @State private var launchAtLogin = LaunchAtLogin.isEnabled
     @State private var loginError: String?
@@ -416,26 +416,36 @@ private struct GeneralPage: View {
                 }
             }
 
-            // R58: off by default; turning it on downloads the model, turning it off cancels the download.
+            // R58: on by default (0.7.3); turning it on downloads the model, turning it off cancels the download.
+            // The same state, progress and «Retry» as the Welcome window's step 3.
             Section {
-                Toggle(L.t(.textPolish, lang), isOn: $model.settings.textPolish)
+                Toggle(L.t(.textPolish, lang), isOn: Binding(
+                    get: { model.polishState != .unsupported && model.settings.textPolish },
+                    set: { model.settings.textPolish = $0 }))
                     .disabled(model.polishState == .unsupported)
                 if case .downloading(let p) = model.polishState {
                     HStack {
-                        ProgressView(value: p)
+                        ProgressView(value: p).accessibilityLabel(L.t(.polishProgressLabel, lang))
                         Button(L.t(.polishCancelDownload, lang)) { model.settings.textPolish = false }
                     }
                 }
                 if let detail = model.polishState.detail(lang) {
-                    Text(detail).font(.caption)
-                        .foregroundStyle(model.polishState.isFailure ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                    HStack {
+                        Text(detail).font(.caption)
+                            .foregroundStyle(model.polishState.isFailure ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                        if model.polishState.canRetry {
+                            Spacer()
+                            Button(L.t(.polishRetry, lang)) { model.retryPolish() }
+                        }
+                    }
                 }
             } footer: {
-                Text(L.f(.textPolishHint, lang, PolishModel.downloadMB)).font(.caption).foregroundStyle(.secondary)
+                Text(L.f(.textPolishHint, lang, L.gigabytes(Int64(PolishModel.file.compressedBytes), lang)))
+                    .font(.caption).foregroundStyle(.secondary)
             }
 
             // R58 (2026-12-26): the user's instruction (the built-in frame around it is not editable) and the style switch.
-            if model.settings.textPolish {
+            if model.settings.textPolish, model.polishState != .unsupported {
                 PolishInstructionSection(model: model)
             }
 

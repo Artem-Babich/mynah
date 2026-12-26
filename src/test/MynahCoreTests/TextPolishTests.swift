@@ -9,8 +9,8 @@
 // stays Cyrillic, Latin stays Latin). The text never leaves my Mac. If the model is not ready,
 // fails, takes longer than ~5 s or returns something suspicious, the unpolished text is pasted —
 // a dictation is never lost. While dictating, the live bar shows the text polished as it streams
-// (LivePolishTests). Polish is off by default; on Intel Macs the switch is greyed out with an
-// explanation. (R58)
+// (LivePolishTests). Polish is on by default (0.7.3, was: off; see PolishDefaultTests); on Intel Macs
+// the switch is greyed out with an explanation. (R58)
 
 import CryptoKit
 import Foundation
@@ -25,18 +25,18 @@ struct TextPolishSettingTests {
             .appendingPathComponent("settings.json")
     }
 
-    @Test("text polish is off by default")
-    func offByDefault() {
-        #expect(AppSettings().textPolish == false)
+    @Test("text polish is on by default")
+    func onByDefault() {
+        #expect(AppSettings().textPolish == true)
     }
 
-    @Test("a settings file from before text polish existed opens with polish off and keeps its other values")
-    func olderFileOff() throws {
+    @Test("a settings file from before text polish existed opens with polish on and keeps its other values")
+    func olderFileOn() throws {
         let url = tempFile()
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data(#"{"soundTheme":"soft"}"#.utf8).write(to: url)
         let s = SettingsStore(fileURL: url).settings
-        #expect(s.textPolish == false)
+        #expect(s.textPolish == true)
         #expect(s.soundTheme == .soft)
     }
 
