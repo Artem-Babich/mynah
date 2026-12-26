@@ -5,11 +5,14 @@ import Foundation
 /// than the quietest frames of the last 3 s (the room's noise floor, at most −46 dBFS). A pause of `minPause` after
 /// at least `minSpeech` of speech splits the recording in the middle of the pause's first `minPause`. A shorter
 /// pause (`shortPause`, after at least 0.5 s of speech) is only noted: the text so far can be recognized ahead.
+/// Once the open piece is `longPiece` long, a pause of `longPiecePause` splits too, so little is left for the stop.
 public struct PauseSegmenter: Sendable {
     public static let frame = 320  // 20 ms
     public var minPause = 9_600  // 0.6 s
     public var minSpeech = 16_000  // 1 s
     public var shortPause = 3_200  // 0.2 s
+    public var longPiece = 128_000  // 8 s
+    public var longPiecePause = 4_800  // 0.3 s
     /// Sample index right after the last speech frame; nil until speech was heard.
     public private(set) var speechEnd: Int?
     /// Where the latest short pause was noticed, and how many were noticed so far.
@@ -23,6 +26,7 @@ public struct PauseSegmenter: Sendable {
     private var silentFrames = 0
     private var speechSinceCut = 0
     private var speechSinceShortPause = 0
+    private var lastCut = 0
 
     public init() {}
 
@@ -59,9 +63,11 @@ public struct PauseSegmenter: Sendable {
             lastShortPause = position
             shortPauses += 1
         }
-        guard let end = speechEnd, speechSinceCut >= minSpeech, silentFrames * Self.frame >= minPause else { return nil }
+        let pause = position - lastCut >= longPiece ? longPiecePause : minPause
+        guard let end = speechEnd, speechSinceCut >= minSpeech, silentFrames * Self.frame >= pause else { return nil }
         speechSinceCut = 0
-        return end + minPause / 2
+        lastCut = end + pause / 2
+        return lastCut
     }
 }
 
@@ -172,6 +178,11 @@ public final class DictationPipeline {
         await polishChain?.value
     }
 
+    /// Waits for the pieces and look-aheads recognized so far, not for polish (tests).
+    func recognitionIdle() async {
+        await sttChain?.value
+    }
+
     /// The recording was cancelled: nothing more is recognized or polished.
     public func cancel() {
         stopped = true
@@ -191,9 +202,9 @@ public final class DictationPipeline {
         await sttChain?.value
         let sttWait = Date().timeIntervalSince(t0)
         var fallback = failed || speechEnd == nil
-        if !fallback, end > lastCut {
+        if !fallback, let speechEnd, speechEnd > lastCut, end > lastCut {  // something was said after the last piece
             do {
-                recognized(try await transcribe(Array(all[lastCut..<end])), flushNow: false)
+                recognized(try await transcribe(Self.padded(all[lastCut..<end])), flushNow: false)
             } catch { fallback = true }
         }
         if fallback {
@@ -221,8 +232,13 @@ public final class DictationPipeline {
 
     // MARK: recognition
 
+    /// At least 1 s (Parakeet refuses shorter audio): silence is added after a short rest.
+    static func padded(_ audio: ArraySlice<Float>) -> [Float] {
+        Array(audio) + [Float](repeating: 0, count: max(0, 16_000 - audio.count))
+    }
+
     private func enqueuePiece(_ range: Range<Int>) {
-        let audio = Array(buffer[range])
+        let audio = Self.padded(buffer[range])
         let previous = sttChain
         let transcribe = transcribe
         sttChain = Task { [weak self] in
@@ -241,7 +257,7 @@ public final class DictationPipeline {
 
     /// The open piece so far, recognized ahead: its sentences but the last are polished ahead. A failure changes nothing.
     private func enqueueLookAhead(_ range: Range<Int>) {
-        let audio = Array(buffer[range])
+        let audio = Self.padded(buffer[range])
         let previous = sttChain
         let transcribe = transcribe
         sttChain = Task { [weak self] in
@@ -318,6 +334,11 @@ public final class DictationPipeline {
         polishChain = Task { [weak self] in
             await previous?.value
             guard let self else { return }
+            // Not started by the stop: `finish` polishes it together with its neighbours in one call.
+            guard !self.stopped else {
+                self.aheadQueued.remove(key)
+                return
+            }
             let result = await polish(sentence)
             if result.outcome == .polished || result.outcome == .rejected {
                 self.ahead[key] = (result.text.trimmingCharacters(in: .whitespacesAndNewlines), result.outcome)

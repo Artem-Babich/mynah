@@ -41,6 +41,15 @@ struct PauseSegmenterTests {
         #expect(s.feed((speech(2) + silence(0.3) + speech(2) + silence(0.4) + speech(1))[...]).isEmpty)
     }
 
+    @Test("once the open piece is 8 s long, a pause of 0.3 s is enough to split (little is left for the stop)")
+    func longPieceShorterPause() {
+        var s = PauseSegmenter()
+        let cuts = s.feed((speech(3) + silence(0.35) + speech(5.5) + silence(0.35) + speech(2) + silence(0.35) + speech(1))[...])
+        #expect(cuts.count == 1)  // not after 3 s, but after 8.85 s; the next piece is short again
+        let cut = cuts.first ?? 0
+        #expect(cut > Int(8.85 * Double(rate)) && cut < Int(9.2 * Double(rate)))
+    }
+
     @Test("a pause right after less than 1 s of speech does not split (a word, then a breath)")
     func tooLittleSpeech() {
         var s = PauseSegmenter()
@@ -91,15 +100,19 @@ private actor FakeRecognizer {
     let words: [String]
     var calls: [Int] = []
     var failOn: Int?
+    /// Like Parakeet, which refuses audio shorter than 1 s.
+    var minSamples = 0
 
-    init(_ words: [String], failOn: Int? = nil) {
+    init(_ words: [String], failOn: Int? = nil, minSamples: Int = 0) {
         self.words = words
         self.failOn = failOn
+        self.minSamples = minSamples
     }
 
     func transcribe(_ samples: [Float]) throws -> String {
         calls.append(samples.count)
         if let failOn, calls.count == failOn { throw CancellationError() }
+        if samples.count < minSamples { throw CancellationError() }
         // Loud 20 ms frames, grouped into stretches; the pitch of a stretch picks the word.
         let frames = stride(from: 0, to: samples.count, by: 320).map { start in
             samples[start..<min(start + 320, samples.count)].contains { abs($0) > 0.05 }
@@ -127,6 +140,25 @@ private actor FakePolisher {
     func polish(_ text: String) -> (text: String, outcome: PolishOutcome) {
         inputs.append(text)
         return ("P(\(text))", .polished)
+    }
+}
+
+/// Holds every call until `open()` (the polisher still busy with earlier text when the user stops).
+private actor GatedPolisher {
+    var inputs: [String] = []
+    private var isOpen = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    func polish(_ text: String) async -> (text: String, outcome: PolishOutcome) {
+        inputs.append(text)
+        if !isOpen { await withCheckedContinuation { waiting.append($0) } }
+        return ("P(\(text))", .polished)
+    }
+
+    func open() {
+        isOpen = true
+        waiting.forEach { $0.resume() }
+        waiting = []
     }
 }
 
@@ -208,6 +240,55 @@ struct DictationPipelineTests {
         #expect(result.text == "P(Alpha one.) P(Beta two. Gamma.)")
         #expect(result.reusedChars == "P(Alpha one.)".count)
         #expect(result.newChars == "P(Beta two. Gamma.)".count)
+    }
+
+    @Test("a sentence queued to be polished ahead but not started by the stop goes into the one call at stop")
+    func aheadNotStartedJoinsStopCall() async throws {
+        let recognizer = FakeRecognizer(["Alpha one.", "Beta two.", "Gamma three.", "Delta."])
+        let polisher = GatedPolisher()  // holds the first call (the first piece) until the stop
+        let p = DictationPipeline(
+            transcribe: { samples in
+                let text = try await recognizer.transcribe(samples)
+                if text.contains("Delta") { await polisher.open() }  // only the stop's tail hears the last word
+                return text
+            },
+            prepare: { TranscriptCleaner.clean($0) },
+            polish: { await polisher.polish($0) })
+        // A long pause after the first sentence (a piece), then short pauses (look-ahead), then the last word.
+        let audio = speech(2, word: 0) + silence(1) + speech(2, word: 1) + silence(0.3) + speech(2, word: 2)
+            + silence(0.3) + speech(1, word: 3)
+        for start in stride(from: 0, to: audio.count, by: 1_600) {
+            p.append(Array(audio[start..<min(start + 1_600, audio.count)]))
+            await p.recognitionIdle()
+        }
+        let result = try await p.finish(audio)
+        #expect(await polisher.inputs == ["Alpha one.", "Beta two. Gamma three. Delta."])
+        #expect(result.text == "P(Alpha one.) P(Beta two. Gamma three. Delta.)")
+    }
+
+    @Test("when nothing was said after the last piece, nothing is recognized at stop (no one-pass fallback)")
+    func nothingAfterLongPiece() async throws {
+        let recognizer = FakeRecognizer(["Long sentence."], minSamples: rate)
+        let p = pipeline(recognizer, FakePolisher())
+        // A long piece is split at a 0.3 s pause, right after the speech; then only silence.
+        let audio = speech(9) + silence(3)
+        await feed(p, audio)
+        let callsBeforeStop = await recognizer.calls.count
+        let result = try await p.finish(audio)
+        #expect(!result.fallback)
+        #expect(await recognizer.calls.count == callsBeforeStop)
+        #expect(result.text == "P(Long sentence.)")
+    }
+
+    @Test("a rest shorter than 1 s is padded with silence, so a recognizer that needs 1 s still hears it")
+    func shortRestPadded() async throws {
+        let recognizer = FakeRecognizer(["First one.", "Two."], minSamples: rate)
+        let p = pipeline(recognizer, FakePolisher())
+        let audio = speech(2, word: 0) + silence(0.66) + speech(0.3, word: 1)  // the rest after the piece: 0.66 s
+        await feed(p, audio)
+        let result = try await p.finish(audio)
+        #expect(!result.fallback)
+        #expect(result.text == "P(First one.) P(Two.)")
     }
 
     @Test("the silence at the end is not sent to recognition")
