@@ -12,8 +12,14 @@ final class PolishController {
     private var task: Task<Void, Never>?
     private var generation = 0
     private(set) var state: PolishState = .off {
-        didSet { if state != oldValue { report(state) } }
+        didSet {
+            guard state != oldValue else { return }
+            report(state)
+            if state == .ready { warm() }
+        }
     }
+    /// The instruction and style switch (R58, 2026-12-26); its prompt is evaluated ahead of the next dictation.
+    private var style = PolishStyle.default
 
     init(report: @escaping (PolishState) -> Void) { self.report = report }
 
@@ -51,6 +57,28 @@ final class PolishController {
                 if Task.isCancelled { return }  // switched off meanwhile; a cancelled download leaves nothing behind
                 Log.info("polish model failed: \(error)")
                 self?.update(.failed(error.localizedDescription), generation)
+            }
+        }
+    }
+
+    /// A new instruction or style switch: its prompt is put into the model's cache now (~0.2 s), not at the next
+    /// dictation.
+    func setStyle(_ style: PolishStyle) {
+        guard style != self.style else { return }
+        self.style = style
+        warm()
+    }
+
+    private func warm() {
+        guard state == .ready else { return }
+        let (polisher, style) = (polisher, style)
+        Task {
+            let t0 = Date()
+            do {
+                try await polisher.warm(style)
+                Log.info(String(format: "polish instruction ready in %.2fs", Date().timeIntervalSince(t0)))
+            } catch {
+                Log.info("polish instruction failed: \(error)")  // the next polish evaluates it again
             }
         }
     }

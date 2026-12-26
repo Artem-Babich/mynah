@@ -66,15 +66,35 @@ public struct AppSettings: Equatable, Sendable {
     public var recognitionLanguages: [String: [String]] = [:]
     /// Light correction of the final text by a local model before pasting (R58); off by default.
     public var textPolish: Bool = false
+    /// The user's polish instruction (2026-12-26); nil = the default one (`PolishPrompt.defaultInstruction`).
+    public var polishInstruction: String? = nil
+    /// «Allow style changes»: the polished text may be rephrased; off = only light corrections pass the guard.
+    public var polishAllowStyleChanges: Bool = false
 
     public init() {}
+
+    /// What the instruction field shows: the user's text, or the default instruction until it is changed.
+    public var polishInstructionText: String { polishInstruction ?? PolishPrompt.defaultInstruction }
+
+    /// Typing in the instruction field: cut to the limit; the default text itself is stored as nil.
+    public mutating func setPolishInstruction(_ text: String) {
+        let cut = String(text.prefix(PolishPrompt.maxInstructionLength))
+        polishInstruction = cut == PolishPrompt.defaultInstruction ? nil : cut
+    }
+
+    public mutating func resetPolishInstruction() { polishInstruction = nil }
+
+    /// What the polish step uses (a blank instruction means the default one).
+    public var polishStyle: PolishStyle {
+        PolishStyle(instruction: polishInstruction, allowStyleChanges: polishAllowStyleChanges)
+    }
 }
 
 extension AppSettings: Codable {
     private enum Keys: String, CodingKey {
         case toggleHotkey, pushToTalkHotkey, cancelHotkey, sendHotkey, soundTheme, soundVolume,
             inputDeviceUID, mediaWhileRecording, recordingWindow, replacements, language, onboardingCompleted,
-            speechModel, recognitionLanguages, textPolish
+            speechModel, recognitionLanguages, textPolish, polishInstruction, polishAllowStyleChanges
     }
 
     // Every key is optional: files from older versions keep their values, new ones get defaults.
@@ -103,6 +123,9 @@ extension AppSettings: Codable {
         recognitionLanguages = (try? c.decodeIfPresent([String: [String]].self, forKey: .recognitionLanguages))
             ?? d.recognitionLanguages
         textPolish = (try? c.decodeIfPresent(Bool.self, forKey: .textPolish)) ?? d.textPolish
+        polishInstruction = try? c.decodeIfPresent(String.self, forKey: .polishInstruction)
+        polishAllowStyleChanges = (try? c.decodeIfPresent(Bool.self, forKey: .polishAllowStyleChanges))
+            ?? d.polishAllowStyleChanges
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -122,6 +145,8 @@ extension AppSettings: Codable {
         try c.encode(speechModel, forKey: .speechModel)
         try c.encode(recognitionLanguages, forKey: .recognitionLanguages)
         try c.encode(textPolish, forKey: .textPolish)
+        try c.encode(polishInstruction, forKey: .polishInstruction)
+        try c.encode(polishAllowStyleChanges, forKey: .polishAllowStyleChanges)
     }
 }
 

@@ -131,6 +131,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 DispatchQueue.main.async { self?.polish.apply(enabled: enabled) }
             }
             .store(in: &cancellables)
+        // The polish instruction (R58): evaluated ahead once typing pauses.
+        settingsModel.$settings
+            .map(\.polishStyle)
+            .removeDuplicates()
+            .debounce(for: .milliseconds(600), scheduler: RunLoop.main)
+            .sink { [weak self] style in self?.polish.setStyle(style) }
+            .store(in: &cancellables)
         settingsModel.$isCapturingShortcut
             .dropFirst()
             .sink { [weak self] capturing in
@@ -324,9 +331,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         livePolishPasses = 0
         if showBar, settings.textPolish, polish.state == .ready {
             let polisher = polish.polisher
+            let style = settings.polishStyle
             livePolish = LivePolishLoop(
                 protected: replacements.map(\.to),
-                polish: { try await polisher.polish($0) },
+                allowStyleChanges: style.allowStyleChanges,
+                polish: { try await polisher.polish($0, style: style) },
                 show: { [weak self] text in self?.overlay.state.text = text },
                 busy: { [weak self] running in
                     self?.overlay.state.polishing = running
@@ -438,8 +447,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let enabled = settings.textPolish && polish.state == .ready
             if settings.textPolish, !enabled { Log.info("polish skipped: model \(polish.state)") }
             overlay.state.polishing = enabled
-            polished = await PolishStep.run(recognized, enabled: enabled, protected: settings.replacements.map(\.to)) {
-                try await polisher.polish($0)
+            let style = settings.polishStyle
+            polished = await PolishStep.run(recognized, enabled: enabled, protected: settings.replacements.map(\.to),
+                                            allowStyleChanges: style.allowStyleChanges) {
+                try await polisher.polish($0, style: style)
             }
             overlay.state.polishing = false
             if polished.outcome != .off {

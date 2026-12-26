@@ -11,6 +11,7 @@ import MynahEngine
 // mynah-cli polish [text…]                    — text polish (R58): download/load the model, polish each line
 //                                               (arguments, or stdin lines), print the pasted text and timings
 // mynah-cli polish --eval <tsv>                — score polish on scripts/polish-eval.tsv (fixed / false edits / rejected)
+//   polish options: --instruction <text> (own polish instruction), --allow-style («Allow style changes»)
 // <id>: parakeet-tdt-0.6b-v3 | tinyasr-en-ru-uk | tinyasr-bg-sr-hr-bs-sl-mk (tinyasr files: same folder as the app)
 
 let usage = "usage: mynah-cli [--model <\(SpeechModel.allCases.map(\.rawValue).joined(separator: "|"))>] "
@@ -19,6 +20,14 @@ var args = Array(CommandLine.arguments.dropFirst())
 var model = SpeechModel.default
 let livePolishOn = args.contains("--polish")
 args.removeAll { $0 == "--polish" }
+let allowStyle = args.contains("--allow-style")
+args.removeAll { $0 == "--allow-style" }
+var instruction: String?
+if let i = args.firstIndex(of: "--instruction"), i + 1 < args.count {
+    instruction = args[i + 1]
+    args.removeSubrange(i...(i + 1))
+}
+let style = PolishStyle(instruction: instruction, allowStyleChanges: allowStyle)
 if let i = args.firstIndex(of: "--model") {
     guard i + 1 < args.count, let chosen = SpeechModel(rawValue: args[i + 1]) else {
         print(usage)
@@ -43,6 +52,9 @@ if command == "polish" {
             FileHandle.standardError.write(Data(String(format: "\rdownload %.0f%%", p * 100).utf8))
         }
         FileHandle.standardError.write(Data(String(format: "\npolish model ready in %.2fs\n", Date().timeIntervalSince(t0)).utf8))
+        let t1 = Date()
+        try await polisher.warm(style)
+        FileHandle.standardError.write(Data(String(format: "instruction evaluated in %.2fs\n", Date().timeIntervalSince(t1)).utf8))
     } catch {
         FileHandle.standardError.write(Data("error: \(error.localizedDescription)\n".utf8))
         exit(1)
@@ -55,9 +67,11 @@ if command == "polish" {
     let lines = args.count > 1 ? [args.dropFirst().joined(separator: " ")] : Array(AnyIterator { readLine() })
     for line in lines where !line.isEmpty {
         let t1 = Date()
-        let result = await PolishStep.run(line, enabled: true) { text in try await polisher.polish(text) }
+        let result = await PolishStep.run(line, enabled: true, allowStyleChanges: style.allowStyleChanges) { text in
+            try await polisher.polish(text, style: style)
+        }
         print(String(format: "%.2fs %@ | %@ -> %@", Date().timeIntervalSince(t1), result.outcome.rawValue, line, result.text))
-        if result.outcome == .rejected, let raw = try? await polisher.polish(line) {
+        if result.outcome == .rejected, let raw = try? await polisher.polish(line, style: style) {
             print("      model said: \(raw)")  // greedy decoding: the same text the guard rejected
         }
     }
@@ -94,7 +108,7 @@ do {
             try await p.prepare(progress: nil)
             polisher = p
             loop = await MainActor.run {
-                LivePolishLoop(polish: { try await p.polish($0) },
+                LivePolishLoop(allowStyleChanges: style.allowStyleChanges, polish: { try await p.polish($0, style: style) },
                                show: { print("\(stamp()) P \($0)") },
                                busy: { print("\(stamp()) P \($0 ? "pass started" : "pass done")") })
             }
@@ -158,7 +172,9 @@ func polishEval(path: String, polisher: TextPolisher) async {
         guard cols.count == 3 else { continue }
         let (kind, heard, expected) = (cols[0], cols[1], cols[2])
         let t = Date()
-        let result = await PolishStep.run(heard, enabled: true) { text in try await polisher.polish(text) }
+        let result = await PolishStep.run(heard, enabled: true, allowStyleChanges: style.allowStyleChanges) { text in
+            try await polisher.polish(text, style: style)
+        }
         times.append(Date().timeIntervalSince(t))
         let verdict: String
         if result.outcome == .rejected {
@@ -174,7 +190,7 @@ func polishEval(path: String, polisher: TextPolisher) async {
         }
         counts["\(kind) \(verdict)", default: 0] += 1
         print(String(format: "%-14@ %.2fs | %@ -> %@", "\(kind) \(verdict)" as NSString, times.last!, heard, result.text))
-        if verdict == "rejected", let raw = try? await polisher.polish(heard) { print("               model said: \(raw)") }
+        if verdict == "rejected", let raw = try? await polisher.polish(heard, style: style) { print("               model said: \(raw)") }
     }
     let sorted = times.sorted()
     print("\n" + counts.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }.joined(separator: ", "))

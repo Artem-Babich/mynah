@@ -6,20 +6,21 @@ import CLlama
 #endif
 
 public enum PolishError: Error, LocalizedError {
-    case unsupported, load(String), tooLong, decode(Int32)
+    case unsupported, load(String), tooLong, outputLimit, decode(Int32)
     public var errorDescription: String? {
         switch self {
         case .unsupported: return L.t(.polishUnsupported)
         case .load(let reason): return reason
         case .tooLong: return "text too long"
+        case .outputLimit: return "answer too long"
         case .decode(let code): return "decode \(code)"
         }
     }
 }
 
 /// Light correction of the final text by a local model (R58): Qwen3 4B Instruct, llama.cpp, Metal.
-/// The fixed instructions + examples (`PolishPrompt.prefix`) are evaluated once at load and kept in the
-/// KV cache, so a dictation costs only its own tokens. Apple Silicon only (`PolishSupport`).
+/// The instructions + examples (`PolishPrompt.prefix(for:)`) are evaluated once and kept in the KV cache, so a
+/// dictation costs only its own tokens; a changed instruction re-evaluates only the tokens after the common part. Apple Silicon only (`PolishSupport`).
 public actor TextPolisher {
     public let directory: URL
 
@@ -31,7 +32,9 @@ public actor TextPolisher {
     private var model: OpaquePointer?
     private var context: OpaquePointer?
     private var sampler: UnsafeMutablePointer<llama_sampler>?
-    private var prefixTokens: Int32 = 0
+    /// The prompt prefix now in the KV cache (positions 0..<count).
+    private var cached: [llama_token] = []
+    private var cachedText = ""
     private static let contextTokens: UInt32 = 2048
     private static let batchTokens: UInt32 = 1024
 
@@ -89,9 +92,7 @@ public actor TextPolisher {
         sampler = llama_sampler_chain_init(llama_sampler_chain_default_params())
         llama_sampler_chain_add(sampler, llama_sampler_init_greedy())
         do {
-            let prefix = tokenize(PolishPrompt.prefix, special: true)
-            try decode(prefix, at: 0)
-            prefixTokens = Int32(prefix.count)
+            try usePrefix(PolishPrompt.prefix)
         } catch {
             unload()
             throw error
@@ -102,18 +103,44 @@ public actor TextPolisher {
         if let sampler { llama_sampler_free(sampler) }
         if let context { llama_free(context) }
         if let model { llama_model_free(model) }
-        (sampler, context, model, prefixTokens) = (nil, nil, nil, 0)
+        (sampler, context, model, cached, cachedText) = (nil, nil, nil, [], "")
     }
 
-    /// The model's correction of `text`, or nil when the model is not loaded. Stops early when the task is
-    /// cancelled (the polish time limit, `PolishStep`).
-    public func polish(_ text: String) throws -> String? {
+    /// Puts `prefix` into the KV cache, keeping the tokens it shares with the cached one (the frame before the
+    /// instruction). The instruction is sanitized (`PolishStyle`), so tokenizing it with special tokens is safe.
+    private func usePrefix(_ prefix: String) throws {
+        guard let context, prefix != cachedText || cached.isEmpty else { return }
+        cachedText = ""
+        let tokens = tokenize(prefix, special: true)
+        var common = 0
+        while common < min(tokens.count, cached.count), tokens[common] == cached[common] { common += 1 }
+        llama_memory_seq_rm(llama_get_memory(context), 0, Int32(common), -1)
+        cached = Array(cached.prefix(common))
+        try decode(Array(tokens[common...]), at: Int32(common))
+        llama_synchronize(context)
+        cached = tokens
+        cachedText = prefix
+    }
+
+    /// Evaluates the prompt of `style` ahead of the first dictation (after the instruction was changed).
+    public func warm(_ style: PolishStyle) throws {
+        guard context != nil else { return }
+        try usePrefix(PolishPrompt.prefix(for: style))
+    }
+
+    /// The model's correction of `text` in `style`, or nil when the model is not loaded. Stops early when the task
+    /// is cancelled (the polish time limit, `PolishStep`). An answer longer than `PolishPrompt.maxOutputTokens` is
+    /// not used (`.outputLimit`: the dictation is pasted as recognized).
+    public func polish(_ text: String, style: PolishStyle = .default) throws -> String? {
         guard let context, let model, let sampler else { return nil }
         let vocab = llama_model_get_vocab(model)
-        let parts = PolishPrompt.parts(text)
-        let input = tokenize(parts.open, special: true) + tokenize(parts.transcript, special: false)
-            + tokenize(parts.close, special: true)
-        let maxOutput = Int32(input.count) * 2 + 32
+        let parts = PolishPrompt.parts(text, style: style)
+        let transcript = tokenize(parts.transcript, special: false)
+        let input = tokenize(parts.open, special: true) + transcript + tokenize(parts.close, special: true)
+        let maxOutput = Int32(PolishPrompt.maxOutputTokens(transcriptTokens: transcript.count,
+                                                           allowStyleChanges: style.allowStyleChanges))
+        try usePrefix(parts.prefix)
+        let prefixTokens = Int32(cached.count)
         guard prefixTokens + Int32(input.count) + maxOutput <= Int32(Self.contextTokens) else { throw PolishError.tooLong }
 
         llama_memory_seq_rm(llama_get_memory(context), 0, prefixTokens, -1)  // keep only the shared prefix
@@ -124,12 +151,12 @@ public actor TextPolisher {
         for _ in 0..<maxOutput {
             try Task.checkCancellation()
             let token = llama_sampler_sample(sampler, context, -1)
-            if llama_vocab_is_eog(vocab, token) { break }
+            if llama_vocab_is_eog(vocab, token) { return String(decoding: bytes, as: UTF8.self) }
             bytes += piece(token, vocab)
             try decode([token], at: position)
             position += 1
         }
-        return String(decoding: bytes, as: UTF8.self)
+        throw PolishError.outputLimit
     }
 
     private func tokenize(_ text: String, special: Bool) -> [llama_token] {
@@ -185,7 +212,8 @@ public actor TextPolisher {
     public var isReady: Bool { false }
     public func prepare(progress: (@Sendable (Double) -> Void)?) async throws { throw PolishError.unsupported }
     public func unload() {}
-    public func polish(_ text: String) throws -> String? { nil }
+    public func warm(_ style: PolishStyle) throws {}
+    public func polish(_ text: String, style: PolishStyle = .default) throws -> String? { nil }
     #endif
 }
 
