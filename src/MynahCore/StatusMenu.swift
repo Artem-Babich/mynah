@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import Foundation
 
-/// What the menu-bar menu lists, top to bottom. Pure: the app turns each item into an NSMenuItem.
+/// What the menu-bar menu lists, top to bottom. Pure: the app turns each item into an NSMenuItem. No text polish item
+/// (0.7.4, R58): its progress, error and «Retry» are in the Welcome window and Settings → General.
 public enum StatusMenu {
     public enum Item: Equatable, Sendable {
         /// Greyed-out text: the status line, a hotkey warning, «No recordings yet», «Recent».
@@ -11,17 +12,14 @@ public enum StatusMenu {
         case recent(title: String, text: String)
         /// «Speech model ›» submenu (R47).
         case speechModel
-        /// «Text polish» switch (R58): title with the state's detail, checked when on, greyed out when unsupported.
-        case textPolish(title: String, checked: Bool, enabled: Bool)
         case action(Action)
     }
 
     public enum Action: Equatable, Sendable, CaseIterable {
-        case retryPolish, settings, howToUse, openHistory, openLog, checkForUpdates, grantAccessibility, resetError, quit
+        case settings, howToUse, openHistory, openLog, checkForUpdates, grantAccessibility, resetError, quit
 
         public func title(_ language: AppLanguage = L.current) -> String {
             switch self {
-            case .retryPolish: return L.t(.menuRetryPolish, language)
             case .settings: return L.t(.menuSettings, language)
             case .howToUse: return L.t(.menuHowToUse, language)
             case .openHistory: return L.t(.menuOpenHistory, language)
@@ -46,18 +44,14 @@ public enum StatusMenu {
         public var status: String
         public var hotkeyWarning: String?
         public var recent: [String]
-        public var polish: PolishState
-        public var polishOn: Bool
         public var accessibilityTrusted: Bool
         public var hasError: Bool
 
-        public init(status: String, hotkeyWarning: String? = nil, recent: [String] = [], polish: PolishState = .off,
-                    polishOn: Bool = false, accessibilityTrusted: Bool = true, hasError: Bool = false) {
+        public init(status: String, hotkeyWarning: String? = nil, recent: [String] = [], accessibilityTrusted: Bool = true,
+                    hasError: Bool = false) {
             self.status = status
             self.hotkeyWarning = hotkeyWarning
             self.recent = recent
-            self.polish = polish
-            self.polishOn = polishOn
             self.accessibilityTrusted = accessibilityTrusted
             self.hasError = hasError
         }
@@ -77,10 +71,6 @@ public enum StatusMenu {
         }
         items.append(.separator)
         items.append(.speechModel)
-        let title = [L.t(.textPolish, language), input.polish.detail(language)].compactMap { $0 }.joined(separator: " — ")
-        items.append(.textPolish(title: title, checked: input.polishOn && input.polish != .unsupported,
-                                 enabled: input.polish != .unsupported))
-        if input.polish.canRetry { items.append(.action(.retryPolish)) }
         items += [.action(.settings), .action(.howToUse), .action(.openHistory), .action(.openLog),
                   .action(.checkForUpdates)]
         if !input.accessibilityTrusted { items.append(.action(.grantAccessibility)) }

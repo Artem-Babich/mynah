@@ -79,7 +79,7 @@ public enum L {
         case polishWaiting, polishNoSpace, polishRetry, polishSkip, polishTurnOn
         case stepPolishTitle, stepPolishHint, stepPolishReady, stepPolishOff
         // permission guide next to System Settings (0.7.3)
-        case guideTitle, guideNotInList, guideClose, guidePicture, errNoInternet, menuRetryPolish, polishProgressLabel
+        case guideTitle, guideNotInList, guideClose, guidePicture, errNoInternet, polishProgressLabel
         // durations
         case durationUnderMinute, durationMinutes, durationHours, durationHoursMinutes
         // welcome checklist
@@ -211,7 +211,6 @@ public enum L {
         .guideClose: "Close",
         .guidePicture: "Picture: System Settings, Privacy & Security, %@, the Mynah switch",
         .errNoInternet: "No internet connection",
-        .menuRetryPolish: "Retry polish model download",
         .polishProgressLabel: "Text polish model download",
         .polishInstruction: "Polish instruction",
         .polishInstructionReset: "Reset to default",
@@ -378,7 +377,6 @@ public enum L {
         .guideClose: "Закрыть",
         .guidePicture: "Картинка: System Settings, Privacy & Security, %@, переключатель Mynah",
         .errNoInternet: "Нет подключения к интернету",
-        .menuRetryPolish: "Повторить загрузку модели полировки",
         .polishProgressLabel: "Загрузка модели полировки",
         .polishInstruction: "Инструкция для полировки",
         .polishInstructionReset: "Сбросить",

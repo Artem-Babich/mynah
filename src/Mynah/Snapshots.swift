@@ -78,19 +78,16 @@ enum Snapshots {
         }
 
         // The menu-bar menu: the same items the app shows (StatusMenu), drawn like an NSMenu.
-        typealias MenuCase = (String, Bool, (AppLanguage) -> PolishState, Bool)
-        let menus: [MenuCase] = [
-            ("menu-1-ready", true, { _ in .ready }, true),
-            ("menu-2-polish-downloading", true, { _ in .downloading(0.42) }, true),
-            ("menu-3-polish-error", true, failed, true),
-            ("menu-4-no-accessibility-no-history", false, { _ in .ready }, false),
+        let menus: [(String, Bool, Bool)] = [
+            ("menu-1-ready", true, true),
+            ("menu-4-no-accessibility-no-history", false, false),
         ]
-        for (name, withHistory, polish, trusted) in menus {
+        for (name, withHistory, trusted) in menus {
             for lang in AppLanguage.allCases {
                 let keys = L.f(.tapOrHold, lang, HotkeyConfig.dictate.label)
                 let input = StatusMenu.Input(
                     status: L.f(.ready, lang, keys), recent: withHistory ? history.entries.map(\.text) : [],
-                    polish: polish(lang), polishOn: true, accessibilityTrusted: trusted)
+                    accessibilityTrusted: trusted)
                 write(MenuMock(items: StatusMenu.items(input, lang), lang: lang), size: MenuMock.size,
                       background: .clear, to: dir.appendingPathComponent("\(name)-\(lang.rawValue).png"))
             }
@@ -282,8 +279,6 @@ private struct MenuMock: View {
             line(title)
         case .speechModel:
             line(L.t(.speechModel, lang), trailing: "›")
-        case .textPolish(let title, let checked, let enabled):
-            line(title, checked: checked, enabled: enabled)
         case .action(let action):
             line(action.title(lang), trailing: action.keyEquivalent.isEmpty ? nil : "⌘" + action.keyEquivalent)
         }
