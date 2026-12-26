@@ -7,8 +7,9 @@ Speech models, picked from the menu bar or Settings → General:
   Settings → General → **Recognition languages** limits a tinyasr model to the languages you check (e.g. uncheck Ukrainian if Russian comes out as Ukrainian).
 
 **Text polish** (off by default; Settings → General or the menu bar, Apple Silicon only): right before pasting, a local
-language model adds punctuation and capitals and removes fillers (um, uh, э, ну) and repeated words — without
-rephrasing or translating, in the language and alphabet you spoke. It runs on this Mac via [llama.cpp](https://github.com/ggml-org/llama.cpp);
+language model adds punctuation and capitals, removes fillers (um, uh, э, ну) and repeated words and fixes words the
+recognizer misheard, from context — without rephrasing or translating, in the language and alphabet you spoke. While
+you speak, the live bar shows the text polished as it streams (a ✨ indicator shows a polish pass running). It runs on this Mac via [llama.cpp](https://github.com/ggml-org/llama.cpp);
 the model, [Qwen3-4B-Instruct-2507](https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507) (Apache-2.0, 4-bit GGUF, 2.5 GB),
 is downloaded once when you turn it on. If it is not ready, slow (over 5 s) or its result looks wrong, the text is pasted as recognized.
 
@@ -64,6 +65,7 @@ swift build --disable-sandbox -c release --product mynah-cli
 .build/release/mynah-cli transcribe some.wav              # smoke test without UI
 .build/release/mynah-cli --model tinyasr-en-ru-uk transcribe some.wav   # same with a tinyasr model
 .build/release/mynah-cli polish "ну э я думаю что мы мы можем"        # text polish of each line, with timings
+.build/release/mynah-cli polish --eval scripts/polish-eval.tsv     # polish quality: fixed / false edits / rejected
 ```
 Requirements: `docs/requirements.md`. Log: `~/Library/Logs/Mynah/Mynah.log`.
 

@@ -11,6 +11,10 @@ final class OverlayState: ObservableObject {
     @Published var text = ""
     @Published var level: Float = 0
     @Published var startedAt = Date()
+    /// Speech recognition is working on the audio: the live stream while recording, the final pass after it.
+    @Published var recognizing = false
+    /// A text polish pass is running (R58): only with polish on.
+    @Published var polishing = false
 }
 
 /// Floating bar at the top-centre of the active screen. Grows downwards with the text up to
@@ -64,6 +68,8 @@ final class OverlayPanel {
         state.text = ""
         state.level = 0
         state.startedAt = Date()
+        state.recognizing = false
+        state.polishing = false
         let screen = NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) }
             ?? NSScreen.main
         visibleFrame = screen?.visibleFrame ?? .zero
@@ -144,14 +150,17 @@ private struct OverlayView: View {
                 }
             }
 
-            if state.phase == .recording {
-                TimelineView(.periodic(from: .now, by: 0.5)) { context in
-                    Text(ElapsedFormat.string(context.date.timeIntervalSince(state.startedAt)))
-                        .font(.system(size: 12, weight: .regular).monospacedDigit())
-                        .foregroundStyle(.secondary)
+            HStack(spacing: 8) {
+                ActivityIndicators(recognizing: state.recognizing, polishing: state.polishing)
+                if state.phase == .recording {
+                    TimelineView(.periodic(from: .now, by: 0.5)) { context in
+                        Text(ElapsedFormat.string(context.date.timeIntervalSince(state.startedAt)))
+                            .font(.system(size: 12, weight: .regular).monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
                 }
-                .frame(height: 24)
             }
+            .frame(height: 24)
         }
         .padding(.horizontal, 18)
         .padding(.vertical, OverlayLayout.verticalPadding / 2)
@@ -166,6 +175,33 @@ private struct OverlayView: View {
         if state.text.isEmpty { return L.t(.barSpeak) }
         // Safety cap for very long dictations; the panel itself scrolls.
         return LiveTranscript.tail(state.text, maxChars: 4000)
+    }
+}
+
+/// Two small symbols next to the timer: a waveform while speech recognition works on the audio, sparkles while a
+/// polish pass runs. Each one fades in and out slowly instead of blinking.
+private struct ActivityIndicators: View {
+    let recognizing: Bool
+    let polishing: Bool
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if recognizing {
+                Image(systemName: "waveform")
+                    .foregroundStyle(.secondary)
+                    .symbolEffect(.variableColor.iterative, options: .repeating)
+                    .accessibilityLabel(L.t(.barRecognizing))
+            }
+            if polishing {
+                Image(systemName: "sparkles")
+                    .foregroundStyle(.purple)
+                    .symbolEffect(.pulse, options: .repeating)
+                    .accessibilityLabel(L.t(.barPolishing))
+                    .transition(.opacity)
+            }
+        }
+        .font(.system(size: 12, weight: .semibold))
+        .animation(.easeInOut(duration: 0.25), value: polishing)
     }
 }
 

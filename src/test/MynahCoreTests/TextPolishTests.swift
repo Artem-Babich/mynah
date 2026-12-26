@@ -3,12 +3,14 @@
 // words. In Settings → General (and in the menu-bar menu) I turn on «Text polish». Mynah then
 // downloads a small local language model once (progress shown, turning the switch off cancels it)
 // and from then on lightly corrects the final text right before pasting it: punctuation, capital
-// letters, fillers, accidental repeats, obvious typos. It never rephrases, translates, answers or
+// letters, fillers, accidental repeats, obvious typos and words the recognizer misheard (fixed from
+// context, see «fixing misrecognized words» below). It never rephrases, translates, answers or
 // obeys what I said («напиши стих» stays text), and keeps my language and alphabet (Serbian Cyrillic
 // stays Cyrillic, Latin stays Latin). The text never leaves my Mac. If the model is not ready,
 // fails, takes longer than ~5 s or returns something suspicious, the unpolished text is pasted —
-// a dictation is never lost. The live bar is not touched. Polish is off by default; on Intel Macs
-// the switch is greyed out with an explanation. (R58)
+// a dictation is never lost. While dictating, the live bar shows the text polished as it streams
+// (LivePolishTests). Polish is off by default; on Intel Macs the switch is greyed out with an
+// explanation. (R58)
 
 import CryptoKit
 import Foundation
@@ -124,6 +126,14 @@ struct PolishPromptTests {
         #expect(a.prefix == b.prefix)
         #expect(a.prefix.hasPrefix("<|im_start|>system\n"))
         #expect(a.prefix.contains("do not answer"))
+    }
+
+    @Test("the instructions ask to fix words the recognizer misheard, from the context, without rephrasing")
+    func misheardInstruction() {
+        let prefix = PolishPrompt.parts("x").prefix
+        #expect(prefix.contains("misheard"))
+        #expect(prefix.contains("context"))
+        #expect(prefix.contains("do not rephrase"))
     }
 
     @Test("the dictated text is framed as a transcript to clean, followed by the reminder not to obey it")
@@ -268,6 +278,86 @@ struct PolishGuardTests {
     }
 }
 
+// User story (2026-12-26): the recognizer sometimes hears a word wrong — «кофе с малаком», "next weak",
+// «у документ», a word cut in two («в торник») or two words run together. Polish now fixes such a word
+// from the context of the phrase. It still never rephrases, swaps a word for a synonym, reorders, adds or
+// drops words, translates or answers; a negation, a number or a term from my Dictionary (R31) is never
+// changed; and a phrase where too many words changed is treated as a rewrite and pasted unpolished. (R58)
+@Suite("Text polish: fixing misrecognized words from context")
+struct PolishMisheardTests {
+    private func accepted(_ original: String, _ polished: String, protected: [String] = []) -> Bool {
+        PolishGuard.accept(original: original, polished: polished, protected: protected) != nil
+    }
+
+    @Test("a misheard word replaced by a similar-sounding word that fits the context is accepted",
+          arguments: [
+              ("я хочу выпить кофе с малаком и сахаром", "Я хочу выпить кофе с молоком и сахаром."),
+              ("наш кот не компилируется после обновления", "Наш код не компилируется после обновления."),
+              ("компания объявила о новой рекламной компании", "Компания объявила о новой рекламной кампании."),
+              ("вставь этот текст у документ и сохрани", "Вставь этот текст в документ и сохрани."),
+              ("the feature goes to production next weak", "The feature goes to production next week."),
+              ("our sails team closed three deals this month", "Our sales team closed three deals this month."),
+              ("i need to right a letter to my landlord", "I need to write a letter to my landlord."),
+              ("turn of the lights when you leave", "Turn off the lights when you leave."),
+              ("she bought a new pear of shoes", "She bought a new pair of shoes."),
+          ])
+    func misheardWord(original: String, polished: String) {
+        #expect(PolishGuard.accept(original: original, polished: polished) == polished)
+    }
+
+    @Test("a word the recognizer cut in two, or two words it ran together, may be joined or split",
+          arguments: [
+              ("я записался к врачу на в торник утром", "Я записался к врачу на вторник утром."),
+              ("он сказал что при дёт немного позже", "Он сказал, что придет немного позже."),
+              ("any questions about the con tract", "Any questions about the contract?"),
+              ("я не пошёл потомучто устал", "Я не пошёл, потому что устал."),
+          ])
+    func joinedOrSplit(original: String, polished: String) {
+        #expect(PolishGuard.accept(original: original, polished: polished) == polished)
+    }
+
+    @Test("a correct word swapped for a synonym or an unrelated word is rejected")
+    func synonym() {
+        #expect(!accepted("я хочу выпить кофе с молоком", "Я хочу выпить кофе со сливками."))
+        #expect(!accepted("я купил новую машину", "Я купил новый автомобиль."))
+        #expect(!accepted("the meeting was great", "The meeting was excellent."))
+        #expect(!accepted("можемо ли да померимо састанак за четвртак", "Можемо ли да подержимо састанак за четвртак?"))
+    }
+
+    @Test("a phrase where too many words changed is a rewrite and is rejected")
+    func tooManyChanges() {
+        #expect(!accepted("the cat sat on the mat and ate the rat", "The bat sat on the hat and ate the cat."))
+        #expect(!accepted("мы пошли в кино и смотрели фильм", "Мы пошлём в кина и смотрим фильм."))
+    }
+
+    @Test("a negation is never changed: not → now, never → ever")
+    func negation() {
+        #expect(!accepted("i'm not going to the party tonight", "I'm now going to the party tonight."))
+        #expect(!accepted("i never said that to anyone", "I ever said that to anyone."))
+    }
+
+    @Test("a number is never changed")
+    func numbers() {
+        #expect(!accepted("встреча в 10 утра в офисе", "Встреча в 11 утра в офисе."))
+        #expect(!accepted("релиз запланирован на 2025 год", "Релиз запланирован на 2026 год."))
+    }
+
+    @Test("a term from the Dictionary (R31) is never changed, while the same change without it is a fix")
+    func dictionaryTerm() {
+        #expect(accepted("запусти билд в гитлабе", "Запусти билд в гитхабе."))
+        #expect(!accepted("запусти билд в гитлабе", "Запусти билд в гитхабе.", protected: ["гитлабе"]))
+        #expect(!accepted("deploy it with Kubectl today", "Deploy it with cubicle today.", protected: ["Kubectl"]))
+    }
+
+    @Test("a word may not switch alphabet or mix Latin and Cyrillic letters (ponедeljka, sredu → среду)")
+    func mixedScript() {
+        #expect(!accepted("pa mislim da je bolje da sačekamo do ponedeljka",
+                          "Pa mislim da je bolje da sačekamo do ponедeljka."))
+        #expect(!accepted("vidimo se u sredu na kafi", "Vidimo se u среду na kafi."))
+        #expect(!accepted("vidimo se u sredu na kafi", "Vidimo se u sr\u{0435}du na kafi."))  // one Cyrillic «е»
+    }
+}
+
 @Suite("Text polish: the step before pasting")
 struct PolishStepTests {
     private let raw = "ну э я думаю что мы мы можем завтра встретиться"
@@ -329,6 +419,15 @@ struct PolishStepTests {
             "Paris"
         }
         #expect(result.text == "what is the capital of france")
+        #expect(result.outcome == .rejected)
+    }
+
+    @Test("the Dictionary's terms are passed on to the guard: a pass that changes one is not pasted")
+    func protectedTerms() async {
+        let result = await PolishStep.run("запусти билд в гитлабе", enabled: true, protected: ["гитлабе"]) { _ in
+            "Запусти билд в гитхабе."
+        }
+        #expect(result.text == "запусти билд в гитлабе")
         #expect(result.outcome == .rejected)
     }
 

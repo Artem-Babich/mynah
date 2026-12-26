@@ -37,7 +37,7 @@ public enum L {
         // hidden main menu
         case menuCloseWindow, menuEdit, menuUndo, menuRedo, menuCut, menuCopy, menuPaste, menuSelectAll
         // live bar
-        case barSpeak
+        case barSpeak, barRecognizing, barPolishing
         // settings window
         case settingsTitle, pageHome, pageVocabulary, pageShortcuts, pageSound, pageGeneral
         case statWPM, statWords, statApps, statSaved, recentRecordings, emptyHistory, copied, clickToCopy
@@ -98,6 +98,8 @@ public enum L {
         .menuPaste: "Paste",
         .menuSelectAll: "Select All",
         .barSpeak: "Speak…  (Esc to cancel)",
+        .barRecognizing: "Recognizing speech",
+        .barPolishing: "Polishing text",
         .settingsTitle: "Mynah — Settings",
         .pageHome: "Home",
         .pageVocabulary: "Vocabulary",
@@ -240,6 +242,8 @@ public enum L {
         .menuPaste: "Вставить",
         .menuSelectAll: "Выбрать все",
         .barSpeak: "Говорите…  (Esc — отмена)",
+        .barRecognizing: "Идёт распознавание",
+        .barPolishing: "Идёт полировка",
         .settingsTitle: "Mynah — настройки",
         .pageHome: "Главная",
         .pageVocabulary: "Словарь",

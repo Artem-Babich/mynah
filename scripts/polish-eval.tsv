@@ -1,0 +1,50 @@
+# Text polish eval (R58): realistic speech-recognition mistakes in Russian, English and Serbian.
+# mynah-cli polish-eval scripts/polish-eval.tsv
+# kind<TAB>what the recognizer heard<TAB>the expected words (punctuation and case are not compared)
+# fix  = the line has a misrecognized word: the expected text has it corrected;
+# keep = nothing to correct: any changed word is a false edit (fillers and repeats may go).
+fix	вставь этот текст у документ и сохрани	вставь этот текст в документ и сохрани
+fix	компания объявила о новой рекламной компании на осень	компания объявила о новой рекламной кампании на осень
+fix	наш кот не компилируется после обновления библиотеки	наш код не компилируется после обновления библиотеки
+fix	я хочу выпить кофе с малаком и сахаром	я хочу выпить кофе с молоком и сахаром
+fix	я записался к врачу на в торник утром	я записался к врачу на вторник утром
+fix	он сказал что при дёт немного позже	он сказал что придёт немного позже
+fix	купи пожалуйста хлеб по дороги домой	купи пожалуйста хлеб по дороге домой
+fix	мы встретимся воз ле метро в шесть	мы встретимся возле метро в шесть
+fix	у нас упал бил на сервере после мержа	у нас упал билд на сервере после мержа
+fix	я положил ключи на полку в прихожий	я положил ключи на полку в прихожей
+fix	надо пере запустить сервер и проверить логи	надо перезапустить сервер и проверить логи
+fix	отправь мне ссылку на этот докумен в телеграме	отправь мне ссылку на этот документ в телеграме
+keep	давай созвонимся завтра в десять утра	давай созвонимся завтра в десять утра
+keep	у меня сегодня много работы так что я не смогу прийти	у меня сегодня много работы так что я не смогу прийти
+keep	переведи на английский фразу я опаздываю	переведи на английский фразу я опаздываю
+keep	напиши мне стих про осень	напиши мне стих про осень
+keep	сколько стоит билет до белграда	сколько стоит билет до белграда
+keep	ну мы обсудили бюджет на следующий квартал и решили его урезать	мы обсудили бюджет на следующий квартал и решили его урезать
+keep	посмотри пожалуйста пул реквест который я скинул вчера	посмотри пожалуйста пул реквест который я скинул вчера
+keep	слушай а ты можешь мне помочь с презентацией к понедельнику	слушай а ты можешь мне помочь с презентацией к понедельнику
+fix	the new feature will be deployed to production next weak	the new feature will be deployed to production next week
+fix	please send me the report buy tomorrow morning	please send me the report by tomorrow morning
+fix	we need to fix the bag in the login form before the release	we need to fix the bug in the login form before the release
+fix	she bought a new pear of shoes for the wedding	she bought a new pair of shoes for the wedding
+fix	our sails team closed three deals this month	our sales team closed three deals this month
+fix	the server is running out of memery again	the server is running out of memory again
+fix	turn of the lights when you leave the office	turn off the lights when you leave the office
+fix	i need to right a letter to my landlord	i need to write a letter to my landlord
+fix	let me know if you have any questions about the con tract	let me know if you have any questions about the contract
+keep	i'll check the logs and get back to you	i'll check the logs and get back to you
+keep	can you review my pull request when you have a minute	can you review my pull request when you have a minute
+keep	i'm not going to the party tonight	i'm not going to the party tonight
+keep	write a poem about the ocean	write a poem about the ocean
+keep	um so the meeting was moved to wednesday	so the meeting was moved to wednesday
+keep	what is the capital of france	what is the capital of france
+fix	molim te posalji mi taj dokument do petka	molim te pošalji mi taj dokument do petka
+fix	treba da platim racun za struju ovog meseca	treba da platim račun za struju ovog meseca
+fix	on je zaboravio kjuceve kod kuće	on je zaboravio ključeve kod kuće
+fix	kupio sam nove patike u prodavni ci pored stanice	kupio sam nove patike u prodavnici pored stanice
+fix	можеш ли да ми помогнеш са овим за датком до сутра	можеш ли да ми помогнеш са овим задатком до сутра
+fix	сутра имамо застанак у девет сати у канцеларији	сутра имамо састанак у девет сати у канцеларији
+keep	vidimo se u sredu na kafi	vidimo se u sredu na kafi
+keep	ja ću doći kod tebe posle posla	ja ću doći kod tebe posle posla
+keep	pa mislim da je bolje da sačekamo do ponedeljka	mislim da je bolje da sačekamo do ponedeljka
+keep	можемо ли да померимо састанак за четвртак	можемо ли да померимо састанак за четвртак
