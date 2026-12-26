@@ -153,10 +153,18 @@ do {
         let polisher = TextPolisher(directory: PolishModel.directory(support: support))
         try await polisher.prepare(progress: nil)
         try await polisher.warm(style)
+        let debug = ProcessInfo.processInfo.environment["MYNAH_PIPELINE_DEBUG"] != nil
+        let clock = Date()
         let polish: DictationPipeline.Polish = { text in
-            await PolishStep.run(text, enabled: true, allowStyleChanges: style.allowStyleChanges) {
+            let t = Date()
+            let r = await PolishStep.run(text, enabled: true, allowStyleChanges: style.allowStyleChanges) {
                 try await polisher.polish($0, style: style)
             }
+            if debug {
+                FileHandle.standardError.write(Data(String(format: "[%6.2f] polish %3d chars %.2fs %@ | %@\n",
+                    t.timeIntervalSince(clock), text.count, Date().timeIntervalSince(t), r.outcome.rawValue, text).utf8))
+            }
+            return r
         }
         let out = args.count >= 3 ? args[2] : nil
         let t0 = Date()
@@ -179,10 +187,11 @@ do {
             if due > Date() { try await Task.sleep(nanoseconds: UInt64(due.timeIntervalSinceNow * 1e9)) }
         }
         let t3 = Date()
+        if debug { FileHandle.standardError.write(Data(String(format: "[%6.2f] stop\n", t3.timeIntervalSince(clock)).utf8)) }
         let after = try await pipeline.finish(samples)
-        print(String(format: "after: stop→text %.2fs (trimmed %.1fs silence, stt after stop %.2fs, polish after stop %.2fs, %d pieces before stop, "
+        print(String(format: "after: stop→text %.2fs (trimmed %.1fs silence, stt after stop %.2fs (waited %.2fs), polish after stop %.2fs (waited %.2fs), %d pieces before stop, "
                      + "polish reused %d chars, new %d chars, fallback %@)", Date().timeIntervalSince(t3), after.trimmed,
-                     after.sttSeconds, after.polishSeconds, after.piecesBeforeStop, after.reusedChars, after.newChars, after.fallback ? "yes" : "no"))
+                     after.sttSeconds, after.sttWait, after.polishSeconds, after.polishWait, after.piecesBeforeStop, after.reusedChars, after.newChars, after.fallback ? "yes" : "no"))
         if let out {
             try (TranscriptCleaner.clean(raw) ?? "").write(toFile: out + ".before.raw.txt", atomically: true, encoding: .utf8)
             try before.text.write(toFile: out + ".before.txt", atomically: true, encoding: .utf8)

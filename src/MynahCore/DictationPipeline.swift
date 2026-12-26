@@ -69,8 +69,8 @@ public struct PauseSegmenter: Sendable {
 /// speech after the last pause is left:
 /// - a pause (`PauseSegmenter`) closes a piece; pieces are recognized in order;
 /// - recognized text is polished sentence by sentence, in order; an unfinished sentence waits for the next piece;
-/// - at a short pause the open piece is recognized ahead and its finished sentences are polished ahead, so when the
-///   same sentence comes out of the piece's own recognition, its polished text is ready;
+/// - at a short pause the open piece is recognized ahead and its sentences but the last one are polished ahead, so
+///   when the same sentence comes out of the piece's own recognition, its polished text is ready;
 /// - at stop the silence at the end is cut off and only the rest of the open piece is recognized.
 /// If a piece fails to be recognized, `finish` recognizes the whole recording in one pass, as before 0.7.4.
 @MainActor
@@ -92,6 +92,9 @@ public final class DictationPipeline {
         public var polishSeconds: Double
         public var piecesBeforeStop: Int
         public var fallback: Bool
+        /// Of `sttSeconds` / `polishSeconds`: waiting for work started before stop.
+        public var sttWait: Double
+        public var polishWait: Double
     }
 
     public typealias Transcribe = @Sendable ([Float]) async throws -> String
@@ -186,10 +189,11 @@ public final class DictationPipeline {
         let trimmed = Double(all.count - end) / 16_000
         let t0 = Date()
         await sttChain?.value
+        let sttWait = Date().timeIntervalSince(t0)
         var fallback = failed || speechEnd == nil
         if !fallback, end > lastCut {
             do {
-                recognized(try await transcribe(Array(all[lastCut..<end])))
+                recognized(try await transcribe(Array(all[lastCut..<end])), flushNow: false)
             } catch { fallback = true }
         }
         if fallback {
@@ -197,10 +201,12 @@ public final class DictationPipeline {
             await polishChain?.value
             units = []
             pending = ""
-            recognized(try await transcribe(all))
+            recognized(try await transcribe(all), flushNow: false)
         }
         let sttSeconds = Date().timeIntervalSince(t0)
         let t1 = Date()
+        await polishChain?.value
+        let polishWait = Date().timeIntervalSince(t1)
         flush(all: true)
         await polishChain?.value
         return Result(
@@ -210,7 +216,7 @@ public final class DictationPipeline {
             reusedChars: units.filter(\.beforeStop).reduce(0) { $0 + $1.text.count },
             newChars: units.filter { !$0.beforeStop }.reduce(0) { $0 + $1.text.count },
             trimmed: trimmed, sttSeconds: sttSeconds, polishSeconds: Date().timeIntervalSince(t1), piecesBeforeStop: pieces,
-            fallback: fallback)
+            fallback: fallback, sttWait: sttWait, polishWait: polishWait)
     }
 
     // MARK: recognition
@@ -233,7 +239,7 @@ public final class DictationPipeline {
         }
     }
 
-    /// The open piece so far, recognized ahead: its finished sentences are polished ahead. A failure changes nothing.
+    /// The open piece so far, recognized ahead: its sentences but the last are polished ahead. A failure changes nothing.
     private func enqueueLookAhead(_ range: Range<Int>) {
         let audio = Array(buffer[range])
         let previous = sttChain
@@ -244,20 +250,23 @@ public final class DictationPipeline {
                   let raw = try? await transcribe(audio), let text = self.prepare(raw),
                   self.pending.isEmpty  // its first sentence would be joined to unfinished text
             else { return }
-            for sentence in Self.sentences(text) where Self.endsSentence(sentence) { self.polishAhead(sentence) }
+            // Not the last sentence: it may be unfinished (the recognizer ends any audio with a full stop).
+            for sentence in Self.sentences(text).dropLast() where Self.endsSentence(sentence) { self.polishAhead(sentence) }
         }
     }
 
-    private func recognized(_ raw: String) {
+    /// `flushNow`: false at stop, where `finish` flushes everything at once.
+    private func recognized(_ raw: String, flushNow: Bool = true) {
         guard let text = prepare(raw) else { return }
         recognizedWords += PolishGuard.words(text).map(\.word)
         pending = pending.isEmpty ? text : pending + " " + text
-        flush(all: false)
+        if flushNow { flush(all: false) }
     }
 
     // MARK: polish
 
-    /// Sends finished sentences (all of `pending` when `all`, or when it grew too long) to polish, in order.
+    /// Sends finished sentences (all of `pending` when `all`, or when it grew too long) to polish, in order. At stop
+    /// (`all`) neighbouring sentences not polished ahead go to the model together: one call costs less than several.
     private func flush(all: Bool) {
         var sentences = Self.sentences(pending)
         pending = ""
@@ -265,7 +274,21 @@ public final class DictationPipeline {
             let unfinished = sentences.removeLast()
             if unfinished.count < Self.maxPendingChars { pending = unfinished } else { sentences.append(unfinished) }
         }
-        for sentence in sentences { polishInOrder(sentence) }
+        guard all else {
+            for sentence in sentences { polishInOrder(sentence) }
+            return
+        }
+        var group: [String] = []
+        for sentence in sentences {
+            if aheadQueued.contains(Self.key(sentence)) {  // polished ahead, or queued before it in the chain
+                if !group.isEmpty { polishInOrder(group.joined(separator: " ")) }
+                group = []
+                polishInOrder(sentence)
+            } else {
+                group.append(sentence)
+            }
+        }
+        if !group.isEmpty { polishInOrder(group.joined(separator: " ")) }
     }
 
     private func polishInOrder(_ sentence: String) {
@@ -294,7 +317,7 @@ public final class DictationPipeline {
         let polish = polish
         polishChain = Task { [weak self] in
             await previous?.value
-            guard let self, !self.stopped else { return }
+            guard let self else { return }
             let result = await polish(sentence)
             if result.outcome == .polished || result.outcome == .rejected {
                 self.ahead[key] = (result.text.trimmingCharacters(in: .whitespacesAndNewlines), result.outcome)

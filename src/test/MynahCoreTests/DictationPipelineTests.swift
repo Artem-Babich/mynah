@@ -193,7 +193,7 @@ struct DictationPipelineTests {
         #expect(result.text == "P(One.) P(Two.) P(Three.)")
     }
 
-    @Test("at a short pause the sentences heard so far are polished ahead, so at stop only the last one is new")
+    @Test("at a short pause the sentences heard so far but the last (it may be unfinished) are polished ahead")
     func shortPauseAhead() async throws {
         let recognizer = FakeRecognizer(["Alpha one.", "Beta two.", "Gamma."])
         let polisher = FakePolisher()
@@ -201,12 +201,13 @@ struct DictationPipelineTests {
         // Pauses of 0.3 s: too short to split the recording, long enough to look ahead.
         let audio = speech(2, word: 0) + silence(0.3) + speech(2, word: 1) + silence(0.3) + speech(1, word: 2)
         await feed(p, audio)
-        #expect(await polisher.inputs == ["Alpha one.", "Beta two."])
+        #expect(await polisher.inputs == ["Alpha one."])
         let result = try await p.finish(audio)
-        #expect(await polisher.inputs == ["Alpha one.", "Beta two.", "Gamma."])
-        #expect(result.text == "P(Alpha one.) P(Beta two.) P(Gamma.)")
-        #expect(result.reusedChars == "P(Alpha one.)P(Beta two.)".count)
-        #expect(result.newChars == "P(Gamma.)".count)
+        // At stop the sentences not polished ahead go to the model in one call.
+        #expect(await polisher.inputs == ["Alpha one.", "Beta two. Gamma."])
+        #expect(result.text == "P(Alpha one.) P(Beta two. Gamma.)")
+        #expect(result.reusedChars == "P(Alpha one.)".count)
+        #expect(result.newChars == "P(Beta two. Gamma.)".count)
     }
 
     @Test("the silence at the end is not sent to recognition")
