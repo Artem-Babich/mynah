@@ -131,6 +131,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             .store(in: &cancellables)
         settingsModel.retryPolish = { [weak self] in self?.polish.retry() }
+        settingsModel.retrySpeechModel = { [weak self] in
+            guard let self, case .error(.model, _) = self.status else { return }
+            self.switchModel(to: self.activeModel)  // a fresh engine, downloading again from where it can
+        }
         // Text polish (R58) is always on (0.7.4): the model downloads after the speech model and loads.
         DispatchQueue.main.async { [weak self] in self?.polish.apply(enabled: true) }
         // The polish instruction (R58): evaluated ahead once typing pauses.
@@ -544,7 +548,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if case .error = status { hasError = true }
         let input = StatusMenu.Input(
             status: statusText, hotkeyWarning: hotkeyWarning, recent: historyModel.entries.prefix(10).map(\.text),
-            accessibilityTrusted: Paster.isTrusted, hasError: hasError)
+            accessibilityTrusted: Paster.isTrusted, hasError: hasError, polishFailed: polish.state.canRetry)
         for item in StatusMenu.items(input) { menu.addItem(menuItem(item)) }
     }
 

@@ -75,16 +75,17 @@ enum Snapshots {
         }
 
         // The menu-bar menu: the same items the app shows (StatusMenu), drawn like an NSMenu.
-        let menus: [(String, Bool, Bool)] = [
-            ("menu-1-ready", true, true),
-            ("menu-4-no-accessibility-no-history", false, false),
+        let menus: [(String, Bool, Bool, Bool)] = [
+            ("menu-1-ready", true, true, false),
+            ("menu-4-no-accessibility-no-history", false, false, false),
+            ("menu-5-polish-failed", true, true, true),
         ]
-        for (name, withHistory, trusted) in menus {
+        for (name, withHistory, trusted, polishFailed) in menus {
             for lang in AppLanguage.allCases {
                 let keys = L.f(.tapOrHold, lang, HotkeyConfig.dictate.label)
                 let input = StatusMenu.Input(
                     status: L.f(.ready, lang, keys), recent: withHistory ? history.entries.map(\.text) : [],
-                    accessibilityTrusted: trusted)
+                    accessibilityTrusted: trusted, polishFailed: polishFailed)
                 write(MenuMock(items: StatusMenu.items(input, lang), lang: lang), size: MenuMock.size,
                       background: .clear, to: dir.appendingPathComponent("\(name)-\(lang.rawValue).png"))
             }

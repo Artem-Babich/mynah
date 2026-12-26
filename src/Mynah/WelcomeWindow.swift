@@ -199,7 +199,11 @@ struct WelcomeView: View {
                     }
                     Divider()
                     StepRow(number: 3, title: L.t(.stepModelTitle, lang), hint: list.modelHint(lang),
-                            state: list.modelStep, lang: lang, hintIsError: list.modelStep.isFailed) { EmptyView() }
+                            state: list.modelStep, lang: lang, hintIsError: list.modelStep.isFailed) {
+                        if list.modelCanRetry {
+                            Button(L.t(.polishRetry, lang)) { settings.retrySpeechModel() }
+                        }
+                    }
                     Picker(L.t(.speechModel, lang), selection: modelChoice(list)) {
                         ForEach(OnboardingChecklist.modelChoices, id: \.self) { choice in
                             Text(choice.choiceLabel(lang)).tag(choice)
@@ -296,7 +300,7 @@ private extension StepState {
 }
 
 /// One checklist item: a status badge (number, ✅ or ⚠️), title and hint, and Done / progress / its button on the
-/// right. A failed item shows its button too (the polish model's «Retry»).
+/// right. A failed item shows its button too («Retry» for the speech and polish models).
 private struct StepRow<Action: View>: View {
     let number: Int
     let title: String

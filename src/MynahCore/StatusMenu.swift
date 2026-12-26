@@ -46,19 +46,23 @@ public enum StatusMenu {
         public var recent: [String]
         public var accessibilityTrusted: Bool
         public var hasError: Bool
+        /// The polish model failed (download error, full disk): a warning line under the status (0.7.4).
+        public var polishFailed: Bool
 
         public init(status: String, hotkeyWarning: String? = nil, recent: [String] = [], accessibilityTrusted: Bool = true,
-                    hasError: Bool = false) {
+                    hasError: Bool = false, polishFailed: Bool = false) {
             self.status = status
             self.hotkeyWarning = hotkeyWarning
             self.recent = recent
             self.accessibilityTrusted = accessibilityTrusted
             self.hasError = hasError
+            self.polishFailed = polishFailed
         }
     }
 
     public static func items(_ input: Input, _ language: AppLanguage = L.current) -> [Item] {
         var items: [Item] = [.info(input.status)]
+        if input.polishFailed { items.append(.info("⚠️ " + L.t(.menuPolishFailed, language))) }
         if let warning = input.hotkeyWarning { items.append(.info("⚠️ " + L.f(.hotkeyTaken, language, warning))) }
         items.append(.separator)
         if input.recent.isEmpty {

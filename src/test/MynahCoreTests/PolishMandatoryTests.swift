@@ -112,6 +112,13 @@ struct PolishMandatoryTests {
         #expect(PolishState.loading.detail(.ru) != PolishState.downloading(0).detail(.ru))
     }
 
+    @Test("a failed speech model download in Welcome offers «Retry», like the polish item; not while loading or ready")
+    func speechModelRetry() {
+        #expect(checklist(.ready, speech: .failed("No internet connection")).modelCanRetry)
+        #expect(!checklist(.ready, speech: .loading(0.3)).modelCanRetry)
+        #expect(!checklist(.ready, speech: .ready).modelCanRetry)
+    }
+
     // MARK: Settings → General
 
     @Test("Settings shows the polish model's status only while it is not ready; on Intel, nothing about polish")

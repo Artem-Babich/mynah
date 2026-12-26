@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // User story (0.7.4, R58): the menu-bar menu has no «Text polish» item and no «Retry polish model download»:
 // polish is part of Mynah, not an option of the menu. Its download progress, error and «Retry» are in the
-// Welcome window and Settings → General. The rest of the menu stays: status, recent dictations, «Speech model ›»,
+// Welcome window and Settings → General. When the polish model failed (download error, full disk), a greyed
+// warning line under the status says polish is not working and where to fix it. The rest of the menu stays: status, recent dictations, «Speech model ›»,
 // Settings…, How to use…, history, log, updates, «Allow pasting (Accessibility)…» while it is not allowed,
 // «Reset error» after an error, Quit.
 
@@ -22,10 +23,19 @@ struct StatusMenuTests {
         }
     }
 
-    @Test("the menu has no text polish item and no «Retry polish model download» (the menu does not even get the polish state)")
+    @Test("the menu has no text polish item and no «Retry polish model download»")
     func noPolishItem() {
         let all = titles(StatusMenu.Input(status: "Ready", recent: ["Hello"], accessibilityTrusted: false, hasError: true))
         #expect(!all.contains { $0.localizedCaseInsensitiveContains("polish") })
+    }
+
+    @Test("when the polish model failed, a greyed warning under the status points to Settings → General")
+    func polishProblem() {
+        let items = StatusMenu.items(StatusMenu.Input(status: "Ready", polishFailed: true), .en)
+        #expect(items.prefix(2) == [.info("Ready"), .info("⚠️ Text polish isn't working — see Settings → General")])
+        let ru = StatusMenu.items(StatusMenu.Input(status: "Готов", polishFailed: true), .ru)
+        #expect(ru[1] == .info("⚠️ Полировка не работает — см. Настройки → Общие"))
+        #expect(!titles(StatusMenu.Input(status: "Ready")).contains { $0.hasPrefix("⚠️") })
     }
 
     @Test("the rest of the menu stays, in order; «Allow pasting» only while Accessibility is not allowed")

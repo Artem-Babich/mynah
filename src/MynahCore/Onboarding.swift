@@ -55,6 +55,9 @@ public struct OnboardingChecklist: Equatable, Sendable {
         }
     }
 
+    /// A failed speech model download offers «Retry» in Welcome (0.7.4).
+    public var modelCanRetry: Bool { if case .failed = model { return true } else { return false } }
+
     /// The 4th item (0.7.4): «Text polish model».
     public static func polishTitle(_ language: AppLanguage) -> String { L.t(.stepPolishTitle, language) }
 
