@@ -19,7 +19,7 @@ final class WelcomeModel: ObservableObject {
     /// Accessibility flips to granted: macOS hands focus back to the previous app after system dialogs.
     var onNeedsFocus: (() -> Void)?
 
-    /// `speechModel`: the setting (also changed from the menu and Settings).
+    /// `speechModel`: the setting (also changed in Settings).
     func checklist(_ speechModel: SpeechModel, polish: PolishState) -> OnboardingChecklist {
         OnboardingChecklist(microphone: microphone, accessibility: accessibility, model: model, speechModel: speechModel,
                             polish: polish)
@@ -289,7 +289,7 @@ struct WelcomeView: View {
         }
     }
 
-    /// Writes the same `speechModel` setting as the menu and Settings; the app then loads that model (R53).
+    /// Writes the same `speechModel` setting as Settings; the app then loads that model (R53).
     private func modelChoice(_ list: OnboardingChecklist) -> Binding<SpeechModel> {
         Binding(
             get: { list.speechModel },

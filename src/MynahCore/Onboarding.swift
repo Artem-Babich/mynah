@@ -25,7 +25,7 @@ public struct OnboardingChecklist: Equatable, Sendable {
         self.polish = polish
     }
 
-    /// Step 3 offers the same list as the menu and Settings.
+    /// Step 3 offers the same list as Settings.
     public static let modelChoices = SpeechModel.allCases
 
     /// Picking another model in step 3 starts the step over for it (its download begins from 0).
@@ -56,7 +56,7 @@ public struct OnboardingChecklist: Equatable, Sendable {
     }
 
     /// A failed speech model download offers «Retry» in Welcome (0.7.4).
-    public var modelCanRetry: Bool { if case .failed = model { return true } else { return false } }
+    public var modelCanRetry: Bool { model.canRetry }
 
     /// The 4th item (0.7.4): «Text polish model».
     public static func polishTitle(_ language: AppLanguage) -> String { L.t(.stepPolishTitle, language) }
@@ -89,4 +89,18 @@ public struct OnboardingChecklist: Equatable, Sendable {
     public static func shouldShowAtLaunch(completed: Bool, microphone: PermissionStatus, accessibility: Bool) -> Bool {
         !completed || microphone != .granted || !accessibility
     }
+}
+
+/// The speech model's line under the picker in Settings → General (0.7.8): the same words as the menu status and Welcome.
+extension ModelStatus {
+    public func settingsDetail(_ language: AppLanguage) -> String? {
+        switch self {
+        case .ready: return nil
+        case .loading(let p):
+            return p > 0 && p < 1 ? L.f(.loadingModelPercent, language, Int(p * 100)) : L.t(.loadingModel, language)
+        case .failed(let message): return L.f(.stepModelFailed, language, message)
+        }
+    }
+
+    public var canRetry: Bool { if case .failed = self { return true } else { return false } }
 }

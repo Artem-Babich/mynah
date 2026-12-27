@@ -2,7 +2,8 @@
 import Foundation
 
 /// What the menu-bar menu lists, top to bottom. Pure: the app turns each item into an NSMenuItem. No text polish item
-/// (0.7.4, R58): its progress, error and «Retry» are in the Welcome window and Settings → General.
+/// (0.7.4, R58): its progress, error and «Retry» are in the Welcome window and Settings → General. No «Speech model ›»
+/// submenu (0.7.8, R47): the model is chosen in Settings → General, which also shows its download and error.
 public enum StatusMenu {
     public enum Item: Equatable, Sendable {
         /// Greyed-out text: the status line, a hotkey warning, «No recordings yet», «Recent».
@@ -10,8 +11,6 @@ public enum StatusMenu {
         case separator
         /// A recent dictation: the shortened title; clicking copies the full text.
         case recent(title: String, text: String)
-        /// «Speech model ›» submenu (R47).
-        case speechModel
         case action(Action)
     }
 
@@ -79,7 +78,6 @@ public enum StatusMenu {
             }
         }
         items.append(.separator)
-        items.append(.speechModel)
         items += [.action(.settings), .action(.howToUse), .action(.checkForUpdates)]
         if !input.accessibilityTrusted { items.append(.action(.grantAccessibility)) }
         if input.hasError { items.append(.action(.resetError)) }
