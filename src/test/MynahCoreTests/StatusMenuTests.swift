@@ -3,8 +3,9 @@
 // polish is part of Mynah, not an option of the menu. Its download progress, error and «Retry» are in the
 // Welcome window and Settings → General. When the polish model failed (download error, full disk), a greyed
 // warning line under the status says polish is not working and where to fix it. The rest of the menu stays: status, recent dictations, «Speech model ›»,
-// Settings…, How to use…, history, log, updates, «Allow pasting (Accessibility)…» while it is not allowed,
+// Settings…, How to use…, updates, «Allow pasting (Accessibility)…» while it is not allowed,
 // «Reset error» after an error, Quit.
+// 0.7.7: the menu has no «Open history (JSON)» and no «Open log»: they are buttons in Settings → General.
 
 import Testing
 @testable import MynahCore
@@ -43,8 +44,23 @@ struct StatusMenuTests {
     func restOfMenu() {
         #expect(titles(StatusMenu.Input(status: "Ready", recent: ["Hello"], accessibilityTrusted: false, hasError: true)) == [
             "Ready", "Recent (click to copy)", "Hello", "Speech model", "Settings…", "How to use…",
-            "Open history (JSON)", "Open log", "Check for Updates…", "Allow pasting (Accessibility)…", "Reset error", "Quit",
+            "Check for Updates…", "Allow pasting (Accessibility)…", "Reset error", "Quit",
         ])
         #expect(!titles(StatusMenu.Input(status: "Ready")).contains("Allow pasting (Accessibility)…"))
+    }
+
+    @Test("the menu has no «Open history (JSON)» and no «Open log» in either language: they are in Settings → General (0.7.7)",
+          arguments: AppLanguage.allCases)
+    func noHistoryOrLogItems(_ lang: AppLanguage) {
+        let input = StatusMenu.Input(status: "Ready", recent: ["Hello"], accessibilityTrusted: false, hasError: true,
+                                     polishFailed: true)
+        let all = StatusMenu.items(input, lang).compactMap { item -> String? in
+            if case .action(let action) = item { return action.title(lang) }
+            return nil
+        }
+        for banned in ["Open history (JSON)", "Open log", "Открыть историю (JSON)", "Открыть лог"] {
+            #expect(!all.contains(banned))
+        }
+        #expect(!all.contains { $0.localizedCaseInsensitiveContains("JSON") })
     }
 }

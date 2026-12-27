@@ -73,6 +73,15 @@ enum Snapshots {
                       to: dir.appendingPathComponent("\(name)-\(lang.rawValue).png"))
             }
         }
+        // General in the narrowest Settings window (720 pt minus the sidebar): the file buttons wrap, never truncate.
+        for lang in AppLanguage.allCases {
+            let settings = settingsModel(lang)
+            settings.polishState = .ready
+            write(SettingsPageView(page: .general, settings: settings, history: history)
+                    .environment(\.locale, lang.locale),
+                  size: CGSize(width: 520, height: 1040),
+                  to: dir.appendingPathComponent("settings-5g-general-narrow-\(lang.rawValue).png"))
+        }
 
         // The menu-bar menu: the same items the app shows (StatusMenu), drawn like an NSMenu.
         let menus: [(String, Bool, Bool, Bool)] = [

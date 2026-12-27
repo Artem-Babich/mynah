@@ -454,14 +454,33 @@ struct GeneralPage: View {
                 if let loginError {
                     Text(loginError).font(.caption).foregroundStyle(.orange)
                 }
-                HStack {
-                    Button(L.t(.openLog, lang)) { NSWorkspace.shared.open(Log.url) }
-                    Button(L.t(.openDataFolder, lang)) { NSWorkspace.shared.open(AppPaths.support) }
+                // One row; in a narrow window (Russian) two rows instead of truncated titles.
+                ViewThatFits(in: .horizontal) {
+                    HStack { fileButtons(GeneralFileButton.allCases, lang) }
+                    VStack(alignment: .leading) {
+                        HStack { fileButtons([.openLog, .openHistory], lang) }
+                        HStack { fileButtons([.openDataFolder], lang) }
+                    }
                 }
             }
         }
         .formStyle(.grouped)
         .navigationTitle(L.t(.pageGeneral, lang))
         .onAppear { launchAtLogin = LaunchAtLogin.isEnabled }
+    }
+
+    private func fileButtons(_ buttons: [GeneralFileButton], _ lang: AppLanguage) -> some View {
+        ForEach(buttons) { button in
+            Button(button.title(lang)) { Self.open(button) }.fixedSize()
+        }
+    }
+
+    private static func open(_ button: GeneralFileButton) {
+        switch button {
+        case .openLog: NSWorkspace.shared.open(Log.url)
+        case .openHistory:  // as the menu item did before 0.7.7: nothing to open before the first dictation
+            if FileManager.default.fileExists(atPath: AppPaths.history.path) { NSWorkspace.shared.open(AppPaths.history) }
+        case .openDataFolder: NSWorkspace.shared.open(AppPaths.support)
+        }
     }
 }

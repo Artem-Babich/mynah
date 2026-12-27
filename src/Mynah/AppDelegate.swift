@@ -604,8 +604,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         switch action {
         case .settings: return #selector(openSettings)
         case .howToUse: return #selector(openWelcome)
-        case .openHistory: return #selector(openHistory)
-        case .openLog: return #selector(openLog)
         case .checkForUpdates: return #selector(Updater.checkForUpdates(_:))
         case .grantAccessibility: return #selector(openAccessibility)
         case .resetError: return #selector(clearError)
@@ -642,12 +640,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func openPolishSettings() { settingsWindow.show(page: StatusMenu.Action.polishFailed.opensPage) }
 
     @objc private func openWelcome() { welcomeWindow.show() }
-
-    @objc private func openHistory() {
-        if FileManager.default.fileExists(atPath: AppPaths.history.path) { NSWorkspace.shared.open(AppPaths.history) }
-    }
-
-    @objc private func openLog() { NSWorkspace.shared.open(Log.url) }
 
     @objc private func openAccessibility() {
         Paster.requestAccessibility()
