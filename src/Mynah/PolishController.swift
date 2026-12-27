@@ -93,6 +93,22 @@ final class PolishController {
         warm()
     }
 
+    /// A recording started (R60): the earlier text in its window is put into the model's cache now (~0.1–0.3 s while
+    /// the user speaks), so neither the live passes nor the stop wait for it.
+    func warm(style: PolishStyle, context: String) {
+        guard state == .ready, !context.isEmpty else { return }
+        let polisher = polisher
+        Task {
+            let t0 = Date()
+            do {
+                try await polisher.warm(style, context: context)
+                Log.info(String(format: "polish context ready in %.2fs", Date().timeIntervalSince(t0)))
+            } catch {
+                Log.info("polish context failed: \(error)")  // the first pass evaluates it again
+            }
+        }
+    }
+
     private func warm() {
         guard state == .ready else { return }
         let (polisher, style) = (polisher, style)

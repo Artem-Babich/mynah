@@ -38,6 +38,21 @@ enum Paster {
         return true
     }
 
+    /// The title of `app`'s focused window (R60: the polish context is taken from dictations into the same window);
+    /// nil without Accessibility, without a focused window or a title. Waits at most 0.25 s for a busy app.
+    static func focusedWindowTitle(of app: NSRunningApplication) -> String? {
+        guard isTrusted else { return nil }
+        let element = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(element, 0.25)
+        var window: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXFocusedWindowAttribute as CFString, &window) == .success,
+              let window, CFGetTypeID(window) == AXUIElementGetTypeID() else { return nil }
+        var title: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(window as! AXUIElement, kAXTitleAttribute as CFString, &title) == .success,
+              let text = title as? String, !text.isEmpty else { return nil }
+        return text
+    }
+
     static func copy(_ text: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)

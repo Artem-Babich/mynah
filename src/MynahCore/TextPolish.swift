@@ -150,8 +150,10 @@ public enum PolishPrompt {
 
     static func contextBlock(_ text: String) -> String {
         "<|im_start|>system\nThe previous text in this window, dictated earlier by the same person. Use it only to "
-            + "understand words, names and terms in the next transcripts. Do not correct it, do not repeat it, never "
-            + "copy any of it into the reply:\n<previous_text>\(text)</previous_text><|im_end|>\n"
+            + "understand words, names and terms in the next transcripts: when a transcript word sounds like a name or "
+            + "term from it, write that word the way the previous text spells it, in its alphabet (heard «гитлабе», "
+            + "the previous text has \"GitLab\": write \"GitLab\"). Do not correct the previous text, do not repeat it, "
+            + "never copy any of it into the reply:\n<previous_text>\(text)</previous_text><|im_end|>\n"
     }
 
     /// Earlier dictations must not close the frame or their own block.
