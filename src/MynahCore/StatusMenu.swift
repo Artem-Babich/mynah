@@ -16,7 +16,8 @@ public enum StatusMenu {
     }
 
     public enum Action: Equatable, Sendable, CaseIterable {
-        case settings, howToUse, openHistory, openLog, checkForUpdates, grantAccessibility, resetError, quit
+        /// No «Open history (JSON)» and no «Open log» (0.7.7): they are buttons in Settings → General (GeneralFileButton).
+        case settings, howToUse, checkForUpdates, grantAccessibility, resetError, quit
         /// «⚠️ Polish isn't working» under the status while the polish model failed (0.7.5): opens Settings → General.
         case polishFailed
 
@@ -24,8 +25,6 @@ public enum StatusMenu {
             switch self {
             case .settings: return L.t(.menuSettings, language)
             case .howToUse: return L.t(.menuHowToUse, language)
-            case .openHistory: return L.t(.menuOpenHistory, language)
-            case .openLog: return L.t(.menuOpenLog, language)
             case .checkForUpdates: return L.t(.menuCheckForUpdates, language)
             case .grantAccessibility: return L.t(.menuGrantAccessibility, language)
             case .resetError: return L.t(.menuResetError, language)
@@ -81,8 +80,7 @@ public enum StatusMenu {
         }
         items.append(.separator)
         items.append(.speechModel)
-        items += [.action(.settings), .action(.howToUse), .action(.openHistory), .action(.openLog),
-                  .action(.checkForUpdates)]
+        items += [.action(.settings), .action(.howToUse), .action(.checkForUpdates)]
         if !input.accessibilityTrusted { items.append(.action(.grantAccessibility)) }
         if input.hasError { items.append(.action(.resetError)) }
         items += [.separator, .action(.quit)]

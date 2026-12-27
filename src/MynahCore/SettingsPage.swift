@@ -26,3 +26,18 @@ public enum SettingsPage: String, CaseIterable, Identifiable {
         }
     }
 }
+
+/// The row of buttons in Settings → General that open Mynah's files, left to right (0.7.7: the log and the history
+/// left the menu-bar menu).
+public enum GeneralFileButton: CaseIterable, Identifiable {
+    case openLog, openHistory, openDataFolder
+    public var id: Self { self }
+
+    public func title(_ lang: AppLanguage) -> String {
+        switch self {
+        case .openLog: return L.t(.openLog, lang)
+        case .openHistory: return L.t(.openHistory, lang)
+        case .openDataFolder: return L.t(.openDataFolder, lang)
+        }
+    }
+}

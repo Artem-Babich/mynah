@@ -46,7 +46,7 @@ public enum L {
         // status & menu
         case loadingModel, loadingModelPercent, ready, readyNoHotkey, tapOrHold, holdOnly, recording, transcribing
         case hotkeyTaken, historyEmpty, recentHeader
-        case menuSettings, menuOpenHistory, menuOpenLog, menuCheckForUpdates, menuGrantAccessibility, menuResetError, menuQuit
+        case menuSettings, menuCheckForUpdates, menuGrantAccessibility, menuResetError, menuQuit
         case menuPolishFailed
         case errModel, errMicrophone, errNoAccessibility, errTranscription, errModelNotLoaded
         case errNoMicrophone, errAudioConversion
@@ -66,7 +66,7 @@ public enum L {
         case recordingSection, microphone, microphoneDefault, microphoneMissing
         case mediaWhileRecording, mediaPause, mediaNothing
         case recordingWindowSection, recordingWindowLabel, windowBar, windowNone
-        case applicationSection, launchAtLogin, openLog, openDataFolder, language
+        case applicationSection, launchAtLogin, openLog, openHistory, openDataFolder, language
         // speech models
         case speechModel, modelParakeet, modelTinyEnRuUk, modelTinyBgSrHrBsSlMk
         case errDownloadChecksum, errDownloadArchive, modelChoice
@@ -100,8 +100,6 @@ public enum L {
         .historyEmpty: "History is empty",
         .recentHeader: "Recent (click to copy)",
         .menuSettings: "Settings…",
-        .menuOpenHistory: "Open history (JSON)",
-        .menuOpenLog: "Open log",
         .menuCheckForUpdates: "Check for Updates…",
         .menuGrantAccessibility: "Allow pasting (Accessibility)…",
         .menuPolishFailed: "Polish isn't working",
@@ -181,6 +179,7 @@ public enum L {
         .applicationSection: "Application",
         .launchAtLogin: "Launch at login",
         .openLog: "Open log",
+        .openHistory: "Open history (JSON)",
         .openDataFolder: "Open data folder",
         .language: "Language",
         .speechModel: "Speech model",
@@ -259,8 +258,6 @@ public enum L {
         .historyEmpty: "История пуста",
         .recentHeader: "Последние (клик — скопировать)",
         .menuSettings: "Настройки…",
-        .menuOpenHistory: "Открыть историю (JSON)",
-        .menuOpenLog: "Открыть лог",
         .menuCheckForUpdates: "Проверить обновления…",
         .menuGrantAccessibility: "Разрешить вставку (Универсальный доступ)…",
         .menuPolishFailed: "Полировка не работает",
@@ -340,6 +337,7 @@ public enum L {
         .applicationSection: "Приложение",
         .launchAtLogin: "Запускать при входе в систему",
         .openLog: "Открыть лог",
+        .openHistory: "Открыть историю (JSON)",
         .openDataFolder: "Открыть папку данных",
         .language: "Язык",
         .speechModel: "Модель распознавания",
