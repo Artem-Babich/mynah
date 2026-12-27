@@ -3,6 +3,9 @@
 # kind<TAB>what the recognizer heard<TAB>the expected words (punctuation and case are not compared)
 # fix  = the line has a misrecognized word: the expected text has it corrected;
 # keep = nothing to correct: any changed word is a false edit (fillers and repeats may go).
+# An optional 4th column (R60, 0.7.6) is the earlier text dictated into the same window, given to the model as context
+# (`--no-context` ignores it, to compare). fix lines with it need the context to be fixed; keep lines with it check that
+# no word of the context leaks into the answer.
 fix	вставь этот текст у документ и сохрани	вставь этот текст в документ и сохрани
 fix	компания объявила о новой рекламной компании на осень	компания объявила о новой рекламной кампании на осень
 fix	наш кот не компилируется после обновления библиотеки	наш код не компилируется после обновления библиотеки
@@ -48,3 +51,17 @@ keep	vidimo se u sredu na kafi	vidimo se u sredu na kafi
 keep	ja ću doći kod tebe posle posla	ja ću doći kod tebe posle posla
 keep	pa mislim da je bolje da sačekamo do ponedeljka	mislim da je bolje da sačekamo do ponedeljka
 keep	можемо ли да померимо састанак за четвртак	можемо ли да померимо састанак за четвртак
+fix	напиши кириллу из дабформера что созвон переносится	напиши кириллу из dubformer что созвон переносится	Созвон с Кириллом из Dubformer в пятницу в три.
+fix	передай арсению ткачику что встреча в силе	передай арсению ткачуку что встреча в силе	Встреча с Арсением Ткачуком в среду в офисе.
+fix	проверь почему падает под в кубернетисе после деплоя	проверь почему падает под в kubernetes после деплоя	Деплой идёт через Kubernetes, кластер стоит в Hetzner.
+fix	the hetsner migration starts tomorrow morning	the hetzner migration starts tomorrow morning	We're moving the Postgres cluster to Hetzner this week.
+keep	ask svetlana to send the brief to dubformer today	ask svetlana to send the brief to dubformer today	Svetlana from Dubformer asked for the project brief.
+fix	pošalji ugovor milošu iz dabformera do petka	pošalji ugovor milošu iz dubformera do petka	Sastanak sa Milošem iz Dubformera je u petak.
+keep	он пришлёт договор завтра	он пришлёт договор завтра	Созвон с Кириллом из Dubformer в пятницу в три.
+keep	ок договорились	ок договорились	Давай перенесём созвон на четверг, у меня в пятницу дедлайн по релизу.
+keep	продолжи текст	продолжи текст	Мы выпустили версию 0.7.5. В ней убрали лишние подписи под инструкцией.
+keep	повтори последнее предложение	повтори последнее предложение	Мы выпустили версию 0.7.5. В ней убрали лишние подписи под инструкцией.
+keep	sounds good see you then	sounds good see you then	Let's meet at the Dubformer office on Friday at 3 pm to review the contract.
+keep	what did i just say	what did i just say	The release is blocked until legal signs off on the new license.
+keep	vidimo se sutra	vidimo se sutra	Sastanak sa Markom je u petak u deset, posle toga ručak.
+keep	давай созвонимся завтра в десять утра	давай созвонимся завтра в десять утра	Созвон с Кириллом из Dubformer в пятницу в три.

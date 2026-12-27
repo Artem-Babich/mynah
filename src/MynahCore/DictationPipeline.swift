@@ -353,7 +353,7 @@ public final class DictationPipeline {
 
     static func key(_ sentence: String) -> String { PolishGuard.words(sentence).map(\.word).joined(separator: " ") }
 
-    static func endsSentence(_ text: String) -> Bool {
+    nonisolated static func endsSentence(_ text: String) -> Bool {
         var trimmed = text.trimmingCharacters(in: .whitespaces)
         while let last = trimmed.last, "»\")”".contains(last) { trimmed.removeLast() }
         guard let last = trimmed.last else { return false }
@@ -361,7 +361,7 @@ public final class DictationPipeline {
     }
 
     /// Splits after . ? ! … (and a closing quote or bracket after them) followed by a space.
-    static func sentences(_ text: String) -> [String] {
+    nonisolated static func sentences(_ text: String) -> [String] {
         var result: [String] = []
         var current = ""
         let chars = Array(text)

@@ -60,6 +60,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Polish passes over the live text while dictating (R58); only with polish on and the model ready.
     private var livePolish: LivePolishLoop?
     private var livePolishPasses = 0
+    /// The app and window focused when this recording started, and the earlier text in that window for polish (R60).
+    private var recordingTarget: (bundleID: String?, windowTitle: String?) = (nil, nil)
+    private var polishContext = PolishContext.none
+    private var contextGate = PolishContextGate(context: "")
+    private var contextWarmup: Task<Void, Never>?
     /// This dictation recognized and polished in pieces while recording (0.7.4).
     private var pipeline: DictationPipeline?
     /// The bar: text recognized and polished in pieces so far, and the live stream's latest text.
@@ -295,6 +300,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             _ = gesture.cancel()
             return
         }
+        let front = NSWorkspace.shared.frontmostApplication
+        recordingTarget = (front?.bundleIdentifier, front.flatMap(Paster.focusedWindowTitle(of:)))
+        polishContext = PolishContext.pick(from: historyModel.entries, bundleID: recordingTarget.bundleID,
+                                           windowTitle: recordingTarget.windowTitle, now: Date())
+        contextGate = PolishContextGate(context: polishContext.text)
         pipeline = makePipeline()
         startLivePreview()
         do {
@@ -308,7 +318,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             registerRecordingHotkeys()
             SoundPlayer.play(.start, settings: settings)
             status = .recording
-            Log.info("recording start")
+            contextWarmup = polish.warm(style: settings.polishStyle, gate: contextGate)
+            Log.info("recording start, polish \(polishContext.logDescription)")
         } catch {
             _ = gesture.cancel()
             endLivePreview()
@@ -338,6 +349,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let replacements = settings.replacements
         let polisher = polish.polisher
         let style = settings.polishStyle
+        let gate = contextGate
         let pipeline = DictationPipeline(
             transcribe: { try await engine.transcribe(samples: $0) },
             prepare: { raw in
@@ -345,9 +357,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             },
             polish: { [controller = polish] text in
                 let enabled = await controller.state == .ready
+                let context = gate.context  // "" after a stop that came before the context was evaluated
                 return await PolishStep.run(text, enabled: enabled, protected: replacements.map(\.to),
-                                            allowStyleChanges: style.allowStyleChanges) {
-                    try await polisher.polish($0, style: style)
+                                            allowStyleChanges: style.allowStyleChanges, context: context) {
+                    try await polisher.polish($0, style: style, context: context)
                 }
             })
         pipeline.onProgress = { [weak self] committed, _ in
@@ -370,10 +383,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if showBar, polish.state == .ready {
             let polisher = polish.polisher
             let style = settings.polishStyle
+            let context = polishContext.text  // live passes end at stop, so they may wait for the evaluation
             livePolish = LivePolishLoop(
                 protected: replacements.map(\.to),
-                allowStyleChanges: style.allowStyleChanges,
-                polish: { try await polisher.polish($0, style: style) },
+                allowStyleChanges: style.allowStyleChanges, context: context,
+                polish: { try await polisher.polish($0, style: style, context: context) },
                 show: { [weak self] tail in self?.showBar(tail) },
                 busy: { [weak self] running in
                     self?.overlay.state.polishing = running
@@ -428,6 +442,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func cancelRecording() {
+        contextWarmup?.cancel()
+        contextWarmup = nil
         _ = recorder.stop()
         pipeline?.cancel()
         pipeline = nil
@@ -450,7 +466,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         endLivePreview()
         unregisterRecordingHotkeys()
         livePolish = nil
+        if contextGate.recordingStopped() { contextWarmup?.cancel() }  // R60: the paste does not wait for it
+        contextWarmup = nil
         let targetApp = NSWorkspace.shared.frontmostApplication
+        // The window title is kept only when the text goes into the app that was focused at the start (R60).
+        let windowTitle = recordingTarget.bundleID == targetApp?.bundleIdentifier ? recordingTarget.windowTitle : nil
+        let context = polishContext
         let duration = RecordingPolicy.duration(sampleCount: samples.count, sampleRate: SpeechEngines.sampleRate)
         Log.info(String(format: "recording stop %.2fs send=%@", duration, send ? "yes" : "no"))
         guard let pipeline, policy.shouldTranscribe(sampleCount: samples.count, sampleRate: SpeechEngines.sampleRate) else {
@@ -462,12 +483,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         SoundPlayer.play(.stop, settings: settings)
         overlay.showTranscribing()
         status = .transcribing
-        Task { await transcribe(pipeline, samples, duration: duration, send: send, targetApp: targetApp, stoppedAt: stoppedAt) }
+        Task {
+            await transcribe(pipeline, samples, duration: duration, send: send, targetApp: targetApp, windowTitle: windowTitle,
+                             context: context, stoppedAt: stoppedAt)
+        }
     }
 
     private func transcribe(
         _ pipeline: DictationPipeline, _ samples: [Float], duration: TimeInterval, send: Bool,
-        targetApp: NSRunningApplication?, stoppedAt: Date
+        targetApp: NSRunningApplication?, windowTitle: String?, context: PolishContext, stoppedAt: Date
     ) async {
         overlay.state.recognizing = true
         defer { overlay.state.recognizing = false }
@@ -484,10 +508,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // guard keeps them); while the model is not ready the recognized text is pasted.
         Log.info(String(
             format: "stop→text %.2fs for %.1fs audio, %d chars: silence cut %.1fs, recognition after stop %.2fs "
-                + "(%d pieces while recording%@), polish %@ after stop %.2fs: reused %d chars, new %d chars, live passes %d",
+                + "(%d pieces while recording%@), polish %@ after stop %.2fs: reused %d chars, new %d chars, live passes %d, %@",
             Date().timeIntervalSince(stoppedAt), duration, result.text.count, result.trimmed, result.sttSeconds,
             result.piecesBeforeStop, result.fallback ? ", one-pass fallback" : "", result.outcome.rawValue, result.polishSeconds,
-            result.reusedChars, result.newChars, livePolishPasses))
+            result.reusedChars, result.newChars, livePolishPasses, context.logDescription))
         overlay.hide()
         guard !result.text.isEmpty else {
             status = .ready
@@ -500,7 +524,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         historyModel.add(HistoryEntry(
             date: Date(), text: text, audioDuration: duration,
             appBundleID: targetApp?.bundleIdentifier, appName: targetApp?.localizedName,
-            unpolishedText: result.outcome == .polished && text != result.recognized ? result.recognized : nil))
+            unpolishedText: result.outcome == .polished && text != result.recognized ? result.recognized : nil,
+            windowTitle: windowTitle))
         status = pasted ? .ready : .error(.accessibility, "")
     }
 

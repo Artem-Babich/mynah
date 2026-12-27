@@ -93,6 +93,29 @@ final class PolishController {
         warm()
     }
 
+    /// A recording started (R60): the earlier text in its window is put into the model's cache now (~0.1–0.3 s while
+    /// the user speaks), so neither the live passes nor the stop wait for it.
+    /// Returns the evaluation to cancel when recording stops before it finished (`PolishContextGate`).
+    @discardableResult
+    func warm(style: PolishStyle, gate: PolishContextGate) -> Task<Void, Never>? {
+        let context = gate.context
+        guard state == .ready, !context.isEmpty else { gate.ready(); return nil }
+        let polisher = polisher
+        return Task {
+            let t0 = Date()
+            do {
+                try await polisher.warm(style, context: context)
+                gate.ready()
+                Log.info(String(format: "polish context ready in %.2fs", Date().timeIntervalSince(t0)))
+            } catch is CancellationError {
+                Log.info(String(format: "polish context dropped at stop after %.2fs", Date().timeIntervalSince(t0)))
+            } catch {
+                gate.ready()  // the first pass evaluates it again
+                Log.info("polish context failed: \(error)")
+            }
+        }
+    }
+
     private func warm() {
         guard state == .ready else { return }
         let (polisher, style) = (polisher, style)

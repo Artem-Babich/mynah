@@ -13,6 +13,9 @@ import MynahEngine
 //                                               (arguments, or stdin lines), print the pasted text and timings
 // mynah-cli polish --eval <tsv>                — score polish on scripts/polish-eval.tsv (fixed / false edits / rejected)
 //   polish options: --instruction <text> (own polish instruction), --allow-style (the relaxed guard an own instruction gets in the app)
+//   --context <text> (polish, dictate): earlier text in the window (R60), evaluated ahead as at recording start;
+//   --no-context (polish --eval): ignore the eval file's context column; MYNAH_CONTEXT_COLD=1 (dictate): not evaluated ahead;
+//   MYNAH_CONTEXT_RACE=1 (dictate): evaluated while the file plays, as in the app (dropped at stop if not done; =wait: waited for)
 // <id>: parakeet-tdt-0.6b-v3 | tinyasr-en-ru-uk | tinyasr-bg-sr-hr-bs-sl-mk (tinyasr files: same folder as the app)
 
 let usage = "usage: mynah-cli [--model <\(SpeechModel.allCases.map(\.rawValue).joined(separator: "|"))>] "
@@ -29,6 +32,13 @@ if let i = args.firstIndex(of: "--instruction"), i + 1 < args.count {
     args.removeSubrange(i...(i + 1))
 }
 let style = PolishStyle(instruction: instruction, allowStyleChanges: allowStyle)
+let noContext = args.contains("--no-context")
+args.removeAll { $0 == "--no-context" }
+var contextText = ""
+if let i = args.firstIndex(of: "--context"), i + 1 < args.count {
+    contextText = args[i + 1]
+    args.removeSubrange(i...(i + 1))
+}
 if let i = args.firstIndex(of: "--model") {
     guard i + 1 < args.count, let chosen = SpeechModel(rawValue: args[i + 1]) else {
         print(usage)
@@ -56,6 +66,12 @@ if command == "polish" {
         let t1 = Date()
         try await polisher.warm(style)
         FileHandle.standardError.write(Data(String(format: "instruction evaluated in %.2fs\n", Date().timeIntervalSince(t1)).utf8))
+        if !contextText.isEmpty {
+            let t2 = Date()
+            try await polisher.warm(style, context: contextText)
+            FileHandle.standardError.write(Data(String(format: "context (%d chars) evaluated in %.2fs\n", contextText.count,
+                                                       Date().timeIntervalSince(t2)).utf8))
+        }
     } catch {
         FileHandle.standardError.write(Data("error: \(error.localizedDescription)\n".utf8))
         exit(1)
@@ -68,11 +84,12 @@ if command == "polish" {
     let lines = args.count > 1 ? [args.dropFirst().joined(separator: " ")] : Array(AnyIterator { readLine() })
     for line in lines where !line.isEmpty {
         let t1 = Date()
-        let result = await PolishStep.run(line, enabled: true, allowStyleChanges: style.allowStyleChanges) { text in
-            try await polisher.polish(text, style: style)
+        let result = await PolishStep.run(line, enabled: true, allowStyleChanges: style.allowStyleChanges,
+                                          context: contextText) { text in
+            try await polisher.polish(text, style: style, context: contextText)
         }
         print(String(format: "%.2fs %@ | %@ -> %@", Date().timeIntervalSince(t1), result.outcome.rawValue, line, result.text))
-        if result.outcome == .rejected, let raw = try? await polisher.polish(line, style: style) {
+        if result.outcome == .rejected, let raw = try? await polisher.polish(line, style: style, context: contextText) {
             print("      model said: \(raw)")  // greedy decoding: the same text the guard rejected
         }
     }
@@ -153,12 +170,20 @@ do {
         let polisher = TextPolisher(directory: PolishModel.directory(support: support))
         try await polisher.prepare(progress: nil)
         try await polisher.warm(style)
+        let race = ProcessInfo.processInfo.environment["MYNAH_CONTEXT_RACE"]
+        let gate = PolishContextGate(context: contextText)
+        if !contextText.isEmpty, ProcessInfo.processInfo.environment["MYNAH_CONTEXT_COLD"] == nil, race == nil {
+            let t = Date()
+            try await polisher.warm(style, context: contextText)  // the app does this when recording starts
+            print(String(format: "context %d chars evaluated in %.2fs", contextText.count, Date().timeIntervalSince(t)))
+        }
         let debug = ProcessInfo.processInfo.environment["MYNAH_PIPELINE_DEBUG"] != nil
         let clock = Date()
         let polish: DictationPipeline.Polish = { text in
             let t = Date()
-            let r = await PolishStep.run(text, enabled: true, allowStyleChanges: style.allowStyleChanges) {
-                try await polisher.polish($0, style: style)
+            let context = gate.context
+            let r = await PolishStep.run(text, enabled: true, allowStyleChanges: style.allowStyleChanges, context: context) {
+                try await polisher.polish($0, style: style, context: context)
             }
             if debug {
                 FileHandle.standardError.write(Data(String(format: "[%6.2f] polish %3d chars %.2fs %@ | %@\n",
@@ -170,7 +195,9 @@ do {
         let t0 = Date()
         let raw = try await engine.transcribe(samples: samples)
         let t1 = Date()
-        let before = await polish(TranscriptCleaner.clean(raw) ?? "")
+        // With MYNAH_CONTEXT_RACE the context must not be in the cache before playing: «before» polishes without it.
+        let before = race == nil ? await polish(TranscriptCleaner.clean(raw) ?? "")
+            : await PolishStep.run(TranscriptCleaner.clean(raw) ?? "", enabled: true) { try await polisher.polish($0, style: style) }
         let t2 = Date()
         print(String(format: "before: stt %.2fs + polish %.2fs = %.2fs (%d chars)", t1.timeIntervalSince(t0),
                      t2.timeIntervalSince(t1), t2.timeIntervalSince(t0), before.text.count))
@@ -179,6 +206,14 @@ do {
                               prepare: { TranscriptCleaner.clean($0) }, polish: polish)
         }
         let chunk = Int(SpeechEngines.sampleRate / 10)
+        let warmup: Task<Void, Never>? = race == nil || contextText.isEmpty ? nil : Task {
+            let t = Date()
+            do {
+                try await polisher.warm(style, context: contextText)
+                gate.ready()
+                print(String(format: "context evaluated while playing in %.2fs", Date().timeIntervalSince(t)))
+            } catch { print(String(format: "context dropped after %.2fs", Date().timeIntervalSince(t))) }
+        }
         let start = Date()
         for (i, from) in stride(from: 0, to: samples.count, by: chunk).enumerated() {
             let part = Array(samples[from..<min(from + chunk, samples.count)])
@@ -187,6 +222,7 @@ do {
             if due > Date() { try await Task.sleep(nanoseconds: UInt64(due.timeIntervalSinceNow * 1e9)) }
         }
         let t3 = Date()
+        if race != "wait", gate.recordingStopped() { warmup?.cancel() }
         if debug { FileHandle.standardError.write(Data(String(format: "[%6.2f] stop\n", t3.timeIntervalSince(clock)).utf8)) }
         let after = try await pipeline.finish(samples)
         print(String(format: "after: stop→text %.2fs (trimmed %.1fs silence, stt after stop %.2fs (waited %.2fs), polish after stop %.2fs (waited %.2fs), %d pieces before stop, "
@@ -223,11 +259,14 @@ func polishEval(path: String, polisher: TextPolisher) async {
     var times: [Double] = []
     for line in content.split(separator: "\n") where !line.hasPrefix("#") {
         let cols = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
-        guard cols.count == 3 else { continue }
+        guard cols.count == 3 || cols.count == 4 else { continue }
         let (kind, heard, expected) = (cols[0], cols[1], cols[2])
+        let context = cols.count == 4 && !noContext ? cols[3] : ""
+        try? await polisher.warm(style, context: context)  // the app evaluates the context when recording starts
         let t = Date()
-        let result = await PolishStep.run(heard, enabled: true, allowStyleChanges: style.allowStyleChanges) { text in
-            try await polisher.polish(text, style: style)
+        let result = await PolishStep.run(heard, enabled: true, allowStyleChanges: style.allowStyleChanges,
+                                          context: context) { text in
+            try await polisher.polish(text, style: style, context: context)
         }
         times.append(Date().timeIntervalSince(t))
         let verdict: String
@@ -244,7 +283,9 @@ func polishEval(path: String, polisher: TextPolisher) async {
         }
         counts["\(kind) \(verdict)", default: 0] += 1
         print(String(format: "%-14@ %.2fs | %@ -> %@", "\(kind) \(verdict)" as NSString, times.last!, heard, result.text))
-        if verdict == "rejected", let raw = try? await polisher.polish(heard, style: style) { print("               model said: \(raw)") }
+        if verdict == "rejected", let raw = try? await polisher.polish(heard, style: style, context: context) {
+            print("               model said: \(raw)")
+        }
     }
     let sorted = times.sorted()
     print("\n" + counts.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }.joined(separator: ", "))

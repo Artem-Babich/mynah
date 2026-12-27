@@ -11,10 +11,13 @@ public struct HistoryEntry: Codable, Equatable, Sendable, Identifiable {
     public var appName: String?
     /// The recognized text before text polish changed it (R58); nil when it was pasted as recognized.
     public var unpolishedText: String?
+    /// Title of the focused window when the dictation started (R60, 0.7.6); nil in older history, when it could not
+    /// be read, or when the text went into another app than the one focused at the start.
+    public var windowTitle: String?
 
     public init(
         id: UUID = UUID(), date: Date, text: String, audioDuration: TimeInterval,
-        appBundleID: String? = nil, appName: String? = nil, unpolishedText: String? = nil
+        appBundleID: String? = nil, appName: String? = nil, unpolishedText: String? = nil, windowTitle: String? = nil
     ) {
         self.id = id
         self.date = date
@@ -23,6 +26,7 @@ public struct HistoryEntry: Codable, Equatable, Sendable, Identifiable {
         self.appBundleID = appBundleID
         self.appName = appName
         self.unpolishedText = unpolishedText
+        self.windowTitle = windowTitle
     }
 }
 
