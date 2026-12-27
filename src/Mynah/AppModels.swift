@@ -27,7 +27,9 @@ final class SettingsModel: ObservableObject {
     @Published var polishState: PolishState = .off
     /// «Retry» next to a failed polish download (Welcome, Settings); set by the app to PolishController.retry.
     var retryPolish: () -> Void = {}
-    /// «Retry» next to a failed speech model download in Welcome (0.7.4); set by the app.
+    /// The speech model's download/load state, shown under the picker in Settings → General (0.7.8); set by the app.
+    @Published var speechModelStatus: ModelStatus = .loading(0)  // the app starts by loading it
+    /// «Retry» next to a failed speech model download in Welcome (0.7.4) and Settings → General (0.7.8); set by the app.
     var retrySpeechModel: () -> Void = {}
 
     private let store: SettingsStore

@@ -184,13 +184,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         loads.start { [weak self] in await self?.loadModel() }
     }
 
-    /// The Welcome checklist mirrors the model download.
+    /// The Welcome checklist and Settings → General (0.7.8) mirror the model download.
     private func syncWelcomeModel() {
+        let model: ModelStatus
         switch status {
-        case .loading(let p): welcomeWindow.model.model = .loading(p)
-        case .error(.model, let message): welcomeWindow.model.model = .failed(message)
-        case .ready, .recording, .transcribing, .error: welcomeWindow.model.model = .ready
+        case .loading(let p): model = .loading(p)
+        case .error(.model, let message): model = .failed(message)
+        case .ready, .recording, .transcribing, .error: model = .ready
         }
+        welcomeWindow.model.model = model
+        if settingsModel.speechModelStatus != model { settingsModel.speechModelStatus = model }
     }
 
     private func loadModel() async {
@@ -591,8 +594,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             recent.representedObject = text
             recent.toolTip = text
             return recent
-        case .speechModel:
-            return modelMenuItem()
         case .action(let action):
             let entry = NSMenuItem(title: action.title(), action: selector(action), keyEquivalent: action.keyEquivalent)
             entry.target = action == .checkForUpdates ? updater : self
@@ -610,26 +611,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .quit: return #selector(quit)
         case .polishFailed: return #selector(openPolishSettings)
         }
-    }
-
-    /// «Speech model» submenu: the chosen model is checked (R47).
-    private func modelMenuItem() -> NSMenuItem {
-        let item = NSMenuItem(title: L.t(.speechModel), action: nil, keyEquivalent: "")
-        let submenu = NSMenu()
-        for model in SpeechModel.allCases {
-            let option = NSMenuItem(title: model.title(L.current), action: #selector(selectModel(_:)), keyEquivalent: "")
-            option.target = self
-            option.representedObject = model.rawValue
-            option.state = model == settings.speechModel ? .on : .off
-            submenu.addItem(option)
-        }
-        item.submenu = submenu
-        return item
-    }
-
-    @objc private func selectModel(_ sender: NSMenuItem) {
-        guard let raw = sender.representedObject as? String, let model = SpeechModel(rawValue: raw) else { return }
-        settingsModel.settings.speechModel = model  // saved; the settings observer switches the engine
     }
 
     @objc private func copyEntry(_ sender: NSMenuItem) {

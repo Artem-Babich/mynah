@@ -389,6 +389,32 @@ private struct PolishModelStatus: View {
     }
 }
 
+/// The speech model's line under its picker while it is not ready (0.7.8): progress, or the error with «Retry».
+private struct SpeechModelStatus: View {
+    let status: ModelStatus
+    let detail: String
+    let lang: AppLanguage
+    let onRetry: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(detail).font(.caption)
+                .foregroundStyle(status.canRetry ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+            Spacer()
+            switch status {
+            case .loading(let p) where p > 0 && p < 1:
+                ProgressView(value: p).frame(width: 120).accessibilityLabel(detail)
+            case .loading:
+                ProgressView().controlSize(.small)
+            case .failed:
+                Button(L.t(.polishRetry, lang), action: onRetry)
+            case .ready:
+                EmptyView()
+            }
+        }
+    }
+}
+
 struct GeneralPage: View {
     @ObservedObject var model: SettingsModel
     @State private var launchAtLogin = LaunchAtLogin.isEnabled
@@ -407,9 +433,23 @@ struct GeneralPage: View {
             }
 
             Section {
-                Picker(L.t(.speechModel, lang), selection: $model.settings.speechModel) {
-                    ForEach(SpeechModel.allCases, id: \.self) { speechModel in
-                        Text(speechModel.title(lang)).tag(speechModel)
+                // One row; when the chosen model's name doesn't fit next to the label (narrow window, Russian), the
+                // list goes under the label instead of truncating the name (0.7.8).
+                ViewThatFits(in: .horizontal) {
+                    HStack {
+                        Text(L.t(.speechModel, lang))
+                        Spacer()
+                        speechModelPicker(lang).fixedSize()
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(L.t(.speechModel, lang))
+                        speechModelPicker(lang)
+                    }
+                }
+                // The model is chosen only here (0.7.8, no menu submenu), so its download and error are shown here.
+                if let detail = model.speechModelStatus.settingsDetail(lang) {
+                    SpeechModelStatus(status: model.speechModelStatus, detail: detail, lang: lang) {
+                        model.retrySpeechModel()
                     }
                 }
             }
@@ -467,6 +507,15 @@ struct GeneralPage: View {
         .formStyle(.grouped)
         .navigationTitle(L.t(.pageGeneral, lang))
         .onAppear { launchAtLogin = LaunchAtLogin.isEnabled }
+    }
+
+    private func speechModelPicker(_ lang: AppLanguage) -> some View {
+        Picker(L.t(.speechModel, lang), selection: $model.settings.speechModel) {
+            ForEach(SpeechModel.allCases, id: \.self) { speechModel in
+                Text(speechModel.title(lang)).tag(speechModel)
+            }
+        }
+        .labelsHidden()  // the label is the Text next to it or above it (VoiceOver still reads it)
     }
 
     private func fileButtons(_ buttons: [GeneralFileButton], _ lang: AppLanguage) -> some View {

@@ -4,7 +4,7 @@ import Foundation
 /// Which library runs a model.
 public enum SpeechEngineKind: Sendable { case parakeet, tinyasr }
 
-/// The speech models offered in the menu and in Settings (R47). Raw values are stored in settings.json.
+/// The speech models offered in Settings and the Welcome checklist (R47). Raw values are stored in settings.json.
 public enum SpeechModel: String, Codable, CaseIterable, Sendable {
     case parakeetV3 = "parakeet-tdt-0.6b-v3"
     case tinyasrEnRuUk = "tinyasr-en-ru-uk"

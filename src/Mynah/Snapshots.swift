@@ -83,6 +83,29 @@ enum Snapshots {
                   to: dir.appendingPathComponent("settings-5g-general-narrow-\(lang.rawValue).png"))
         }
 
+        // General with the speech model loading or failed (0.7.8: it is chosen only here), and with the longest model
+        // name chosen; at the usual and the narrowest width. The model's name is never truncated next to its label.
+        let speechCases: [(String, CGFloat, (AppLanguage) -> ModelStatus, SpeechModel)] = [
+            ("settings-5h-general-speech-loading", 620, { _ in .loading(0.42) }, .parakeetV3),
+            ("settings-5i-general-speech-error", 620, { .failed(L.downloadError(offline, $0)) }, .parakeetV3),
+            ("settings-5j-general-narrow-speech-loading", 520, { _ in .loading(0.42) }, .parakeetV3),
+            ("settings-5k-general-narrow-speech-error", 520, { .failed(L.downloadError(offline, $0)) }, .parakeetV3),
+            ("settings-5l-general-long-model", 620, { _ in .ready }, .tinyasrBgSrHrBsSlMk),
+            ("settings-5m-general-narrow-long-model", 520, { _ in .ready }, .tinyasrBgSrHrBsSlMk),
+        ]
+        for (name, width, speech, chosen) in speechCases {
+            for lang in AppLanguage.allCases {
+                let settings = settingsModel(lang)
+                settings.polishState = .ready
+                settings.speechModelStatus = speech(lang)
+                settings.settings.speechModel = chosen
+                write(SettingsPageView(page: .general, settings: settings, history: history)
+                        .environment(\.locale, lang.locale),
+                      size: CGSize(width: width, height: 1100),
+                      to: dir.appendingPathComponent("\(name)-\(lang.rawValue).png"))
+            }
+        }
+
         // The menu-bar menu: the same items the app shows (StatusMenu), drawn like an NSMenu.
         let menus: [(String, Bool, Bool, Bool)] = [
             ("menu-1-ready", true, true, false),
@@ -153,6 +176,7 @@ enum Snapshots {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("mynah-snap-\(UUID().uuidString).json")
         let model = SettingsModel(store: SettingsStore(fileURL: file))
         model.settings.language = lang
+        model.speechModelStatus = .ready
         return model
     }
 
@@ -284,8 +308,6 @@ private struct MenuMock: View {
             line(text, enabled: false)
         case .recent(let title, _):
             line(title)
-        case .speechModel:
-            line(L.t(.speechModel, lang), trailing: "›")
         case .action(let action):
             line(action.title(lang), trailing: action.keyEquivalent.isEmpty ? nil : "⌘" + action.keyEquivalent)
         }
