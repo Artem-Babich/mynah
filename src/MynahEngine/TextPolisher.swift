@@ -37,6 +37,7 @@ public actor TextPolisher {
     private var cachedText = ""
     private static let contextTokens: UInt32 = 2048
     private static let batchTokens: UInt32 = 1024
+    private static let warmStep = 32
 
     public var isReady: Bool { context != nil }
 
@@ -108,7 +109,7 @@ public actor TextPolisher {
 
     /// Puts `prefix` into the KV cache, keeping the tokens it shares with the cached one (the frame before the
     /// instruction). The instruction is sanitized (`PolishStyle`), so tokenizing it with special tokens is safe.
-    private func usePrefix(_ prefix: String) throws {
+    private func usePrefix(_ prefix: String, cancellable: Bool = false) throws {
         guard let context, prefix != cachedText || cached.isEmpty else { return }
         cachedText = ""
         let tokens = tokenize(prefix, special: true)
@@ -116,7 +117,21 @@ public actor TextPolisher {
         while common < min(tokens.count, cached.count), tokens[common] == cached[common] { common += 1 }
         llama_memory_seq_rm(llama_get_memory(context), 0, Int32(common), -1)
         cached = Array(cached.prefix(common))
-        try decode(Array(tokens[common...]), at: Int32(common))
+        if cancellable {
+            // R60: in small steps, so a stop right after the start cancels it within ~0.05 s and the polish that
+            // follows does not wait; the tokens evaluated so far stay usable.
+            var done = common
+            while done < tokens.count {
+                try Task.checkCancellation()
+                let end = min(tokens.count, done + Self.warmStep)
+                try decode(Array(tokens[done..<end]), at: Int32(done))
+                llama_synchronize(context)
+                done = end
+                cached = Array(tokens[..<done])
+            }
+        } else {
+            try decode(Array(tokens[common...]), at: Int32(common))
+        }
         llama_synchronize(context)
         cached = tokens
         cachedText = prefix
@@ -126,7 +141,7 @@ public actor TextPolisher {
     /// earlier text in the window (`context`, R60) when a recording starts, so its passes find it in the cache.
     public func warm(_ style: PolishStyle, context: String = "") throws {
         guard self.context != nil else { return }
-        try usePrefix(PolishPrompt.prefix(for: style, context: context))
+        try usePrefix(PolishPrompt.prefix(for: style, context: context), cancellable: !context.isEmpty)
     }
 
     /// The model's correction of `text` in `style`, or nil when the model is not loaded. Stops early when the task

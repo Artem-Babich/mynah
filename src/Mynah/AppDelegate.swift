@@ -63,6 +63,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// The app and window focused when this recording started, and the earlier text in that window for polish (R60).
     private var recordingTarget: (bundleID: String?, windowTitle: String?) = (nil, nil)
     private var polishContext = PolishContext.none
+    private var contextGate = PolishContextGate(context: "")
+    private var contextWarmup: Task<Void, Never>?
     /// This dictation recognized and polished in pieces while recording (0.7.4).
     private var pipeline: DictationPipeline?
     /// The bar: text recognized and polished in pieces so far, and the live stream's latest text.
@@ -302,6 +304,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         recordingTarget = (front?.bundleIdentifier, front.flatMap(Paster.focusedWindowTitle(of:)))
         polishContext = PolishContext.pick(from: historyModel.entries, bundleID: recordingTarget.bundleID,
                                            windowTitle: recordingTarget.windowTitle, now: Date())
+        contextGate = PolishContextGate(context: polishContext.text)
         pipeline = makePipeline()
         startLivePreview()
         do {
@@ -315,7 +318,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             registerRecordingHotkeys()
             SoundPlayer.play(.start, settings: settings)
             status = .recording
-            polish.warm(style: settings.polishStyle, context: polishContext.text)
+            contextWarmup = polish.warm(style: settings.polishStyle, gate: contextGate)
             Log.info("recording start, polish \(polishContext.logDescription)")
         } catch {
             _ = gesture.cancel()
@@ -346,7 +349,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let replacements = settings.replacements
         let polisher = polish.polisher
         let style = settings.polishStyle
-        let context = polishContext.text
+        let gate = contextGate
         let pipeline = DictationPipeline(
             transcribe: { try await engine.transcribe(samples: $0) },
             prepare: { raw in
@@ -354,6 +357,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             },
             polish: { [controller = polish] text in
                 let enabled = await controller.state == .ready
+                let context = gate.context  // "" after a stop that came before the context was evaluated
                 return await PolishStep.run(text, enabled: enabled, protected: replacements.map(\.to),
                                             allowStyleChanges: style.allowStyleChanges, context: context) {
                     try await polisher.polish($0, style: style, context: context)
@@ -379,7 +383,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if showBar, polish.state == .ready {
             let polisher = polish.polisher
             let style = settings.polishStyle
-            let context = polishContext.text
+            let context = polishContext.text  // live passes end at stop, so they may wait for the evaluation
             livePolish = LivePolishLoop(
                 protected: replacements.map(\.to),
                 allowStyleChanges: style.allowStyleChanges, context: context,
@@ -438,6 +442,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func cancelRecording() {
+        contextWarmup?.cancel()
+        contextWarmup = nil
         _ = recorder.stop()
         pipeline?.cancel()
         pipeline = nil
@@ -460,6 +466,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         endLivePreview()
         unregisterRecordingHotkeys()
         livePolish = nil
+        if contextGate.recordingStopped() { contextWarmup?.cancel() }  // R60: the paste does not wait for it
+        contextWarmup = nil
         let targetApp = NSWorkspace.shared.frontmostApplication
         // The window title is kept only when the text goes into the app that was focused at the start (R60).
         let windowTitle = recordingTarget.bundleID == targetApp?.bundleIdentifier ? recordingTarget.windowTitle : nil

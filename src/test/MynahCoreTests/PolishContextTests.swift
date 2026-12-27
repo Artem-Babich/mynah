@@ -285,3 +285,53 @@ struct PolishContextLiveTests {
         #expect(bar.shown.last == "Напиши Кириллу из Dubformer.")
     }
 }
+
+// User story (2026-12-27, 0.7.6): I say one short word and stop at once, before the earlier text in the window has been
+// evaluated. The paste does not wait for that evaluation: it is cancelled and the word is polished without context.
+@Suite("Polish context: a short dictation does not wait for it")
+struct PolishContextGateTests {
+    @Test("while recording, passes get the context even before it is evaluated (they may wait for it)")
+    func whileRecording() {
+        let gate = PolishContextGate(context: "Созвон с Кириллом из Dubformer.")
+        #expect(gate.context == "Созвон с Кириллом из Dubformer.")
+    }
+
+    @Test("a stop after the context was evaluated keeps it for the final pass")
+    func stopAfterReady() {
+        let gate = PolishContextGate(context: "Созвон с Кириллом из Dubformer.")
+        gate.ready()
+        #expect(gate.recordingStopped() == false)
+        #expect(gate.context == "Созвон с Кириллом из Dubformer.")
+    }
+
+    @Test("a stop before the context was evaluated drops it: the final pass runs without context and the evaluation is cancelled")
+    func stopBeforeReady() {
+        let gate = PolishContextGate(context: "Созвон с Кириллом из Dubformer.")
+        #expect(gate.recordingStopped() == true)
+        #expect(gate.context == "")
+        gate.ready()  // the cancelled evaluation finishing late changes nothing
+        #expect(gate.context == "")
+    }
+
+    @Test("without context there is nothing to cancel")
+    func noContext() {
+        let gate = PolishContextGate(context: "")
+        #expect(gate.recordingStopped() == false)
+        #expect(gate.context == "")
+    }
+
+    @Test("a short dictation stopped before the evaluation: the polish step gets no context and pastes at once")
+    func shortDictation() async {
+        let gate = PolishContextGate(context: "Созвон с Кириллом из Dubformer.")
+        _ = gate.recordingStopped()
+        let seen = Seen()
+        let r = await PolishStep.run("да", enabled: true, context: gate.context) { text in
+            seen.context = gate.context
+            return "Да."
+        }
+        #expect(r.text == "Да.")
+        #expect(seen.context == "")
+    }
+
+    final class Seen: @unchecked Sendable { var context: String? }
+}
