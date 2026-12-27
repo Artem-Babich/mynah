@@ -55,6 +55,7 @@ public final class LivePolishLoop {
     private let timeout: Duration
     private let protected: [String]
     private let allowStyleChanges: Bool
+    private let context: String
     private let polish: @Sendable (String) async throws -> String?
     private let show: (String) -> Void
     private let busy: (Bool) -> Void
@@ -66,14 +67,16 @@ public final class LivePolishLoop {
     private var stopped = false
 
     /// `protected`: the Dictionary's terms (R31), kept as they are. `allowStyleChanges`: the restyled guard and display.
+    /// `context`: the earlier text in the same window the model is given (R60), for the guard.
     public init(interval: Duration = .seconds(2), timeout: Duration = PolishStep.defaultTimeout, protected: [String] = [],
-                allowStyleChanges: Bool = false,
+                allowStyleChanges: Bool = false, context: String = "",
                 polish: @escaping @Sendable (String) async throws -> String?,
                 show: @escaping (String) -> Void, busy: @escaping (Bool) -> Void = { _ in }) {
         self.interval = interval
         self.timeout = timeout
         self.protected = protected
         self.allowStyleChanges = allowStyleChanges
+        self.context = context
         self.polish = polish
         self.show = show
         self.busy = busy
@@ -131,10 +134,10 @@ public final class LivePolishLoop {
         let input = latest
         lastStart = .now
         busy(true)
-        let (polish, timeout, protected, allowStyleChanges) = (polish, timeout, protected, allowStyleChanges)
+        let (polish, timeout, protected, allowStyleChanges, context) = (polish, timeout, protected, allowStyleChanges, context)
         running = Task { [weak self] in
             let result = await PolishStep.run(input, enabled: true, timeout: timeout, protected: protected,
-                                              allowStyleChanges: allowStyleChanges, polish: polish)
+                                              allowStyleChanges: allowStyleChanges, context: context, polish: polish)
             guard !Task.isCancelled else { return }
             self?.finish(input, result)
         }
@@ -145,7 +148,8 @@ public final class LivePolishLoop {
         busy(false)
         guard !stopped else { return }
         let path = result.outcome == .polished && !allowStyleChanges
-            ? PolishGuard.alignment(original: input, polished: result.text, protected: protected) : nil
+            ? PolishGuard.alignment(original: input, polished: result.text, protected: protected,
+                                    context: PolishGuard.words(context).map(\.word)) : nil
         done = Pass(input: input, text: result.text, outcome: result.outcome, path: path)
         show(display())
         schedule()

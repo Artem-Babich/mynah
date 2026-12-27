@@ -136,6 +136,30 @@ public enum PolishPrompt {
         Parts(prefix: prefix(for: style), open: open, transcript: sanitize(transcript), close: close)
     }
 
+    /// `context`: the text recently dictated into the same window (R60). It follows the instruction, so the frame,
+    /// the examples and the instruction stay cached between dictations, and it is the same for every pass of one
+    /// dictation, so the live passes and the final pass reuse it from the cache.
+    public static func parts(_ transcript: String, style: PolishStyle, context: String) -> Parts {
+        Parts(prefix: prefix(for: style, context: context), open: open, transcript: sanitize(transcript), close: close)
+    }
+
+    public static func prefix(for style: PolishStyle, context: String) -> String {
+        let text = sanitizeContext(context)
+        return text.isEmpty ? prefix(for: style) : prefix(for: style) + contextBlock(text)
+    }
+
+    static func contextBlock(_ text: String) -> String {
+        "<|im_start|>system\nThe previous text in this window, dictated earlier by the same person. Use it only to "
+            + "understand words, names and terms in the next transcripts. Do not correct it, do not repeat it, never "
+            + "copy any of it into the reply:\n<previous_text>\(text)</previous_text><|im_end|>\n"
+    }
+
+    /// Earlier dictations must not close the frame or their own block.
+    static func sanitizeContext(_ text: String) -> String {
+        sanitize(text.replacingOccurrences(of: #"</?\s*previous_text\s*>"#, with: " ",
+                                           options: [.regularExpression, .caseInsensitive]))
+    }
+
     /// The most tokens the model may answer with, for a transcript of `transcriptTokens`: a light correction adds
     /// only punctuation and capitals (the guard rejects anything longer); a restyled text may be longer, not a page.
     /// An answer that reaches the cap is not used (the dictation is pasted as recognized).
@@ -171,6 +195,33 @@ public enum PolishGuard {
     }
 
     /// `allowStyleChanges` (2026-12-26): the result may be rephrased; only the basics are checked (`restyled`).
+    /// `context` (R60): the text recently dictated into the same window. A misheard word may become one of its terms,
+    /// even in the other alphabet («дабформера» → "Dubformer"); an answer that copies any of it is rejected.
+    public static func accept(original: String, polished: String, protected: [String], allowStyleChanges: Bool,
+                              context: String) -> String? {
+        let terms = words(context).map(\.word)
+        let fits = allowStyleChanges
+            ? restyled(original: original, polished: polished, protected: protected)
+            : alignment(original: original, polished: polished, protected: protected, context: terms) != nil
+        guard fits, !leaked(original: original, polished: polished, context: terms) else { return nil }
+        return polished.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// The answer copied the earlier text: three words in a row that were not said but follow each other in the
+    /// context. (A light correction cannot add a word at all; this catches a restyled answer.)
+    static func leaked(original: String, polished: String, context: [String]) -> Bool {
+        guard context.count >= 3 else { return false }
+        let heard = Set(words(original).map { fold($0.word) })
+        let said = words(polished).map { fold($0.word) }
+        let folded = context.map(fold)
+        let triples = Set((0..<(folded.count - 2)).map { folded[$0...($0 + 2)].joined(separator: " ") })
+        guard said.count >= 3 else { return false }
+        for i in 0..<(said.count - 2) where !said[i...(i + 2)].contains(where: heard.contains) {
+            if triples.contains(said[i...(i + 2)].joined(separator: " ")) { return true }
+        }
+        return false
+    }
+
     public static func accept(original: String, polished: String, protected: [String], allowStyleChanges: Bool) -> String? {
         guard allowStyleChanges else { return accept(original: original, polished: polished, protected: protected) }
         return restyled(original: original, polished: polished, protected: protected)
@@ -232,7 +283,9 @@ public enum PolishGuard {
 
     /// The matched word boundaries of an accepted result: (words of the original, words of the result), from
     /// (0, 0) to (all, all). nil when the result is rejected.
-    static func alignment(original: String, polished: String, protected: [String]) -> [(heard: Int, said: Int)]? {
+    /// `context`: the words of the earlier text in the same window (R60), whose terms a misheard word may become.
+    static func alignment(original: String, polished: String, protected: [String],
+                          context: [String] = []) -> [(heard: Int, said: Int)]? {
         let result = polished.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !result.isEmpty, !result.contains("<|"), !result.contains("|>"),
               !result.lowercased().contains("transcript>") else { return nil }
@@ -248,7 +301,7 @@ public enum PolishGuard {
         let heard = words(original).map(\.word), said = words(result).map(\.word)
         guard !said.isEmpty else { return nil }
         let locked = Set(protected.flatMap { words($0).map(\.word) }).union(negations)
-        return align(heard, said, locked: locked)
+        return align(heard, said, locked: locked, terms: Set(context))
     }
 
     /// Lowest-change alignment of the result's words with the words that were said, in the same order. Free: the
@@ -256,7 +309,8 @@ public enum PolishGuard {
     /// replaced by a similar-sounding one, two words joined or one split (same letters). Anything else (a new, dropped, reordered or
     /// unrelated word) fails, and so do more than `maxChanges` changes. A dropped word can invert the meaning
     /// («я не приду» → «я приду»); a negation, a number and a Dictionary term are never replaced.
-    private static func align(_ heard: [String], _ said: [String], locked: Set<String>) -> [(heard: Int, said: Int)]? {
+    private static func align(_ heard: [String], _ said: [String], locked: Set<String>,
+                              terms: Set<String>) -> [(heard: Int, said: Int)]? {
         let n = heard.count, m = said.count
         let unreachable = Int.max
         var cost = [[Int]](repeating: [Int](repeating: unreachable, count: m + 1), count: n + 1)
@@ -270,7 +324,7 @@ public enum PolishGuard {
                 let c = cost[i][j]
                 guard i < n else { continue }
                 if fillers.contains(heard[i]) || (i > 0 && heard[i - 1] == heard[i]) { relax(i + 1, j, c, (i, j)) }
-                if j < m, let step = change(heard[i], said[j], locked) { relax(i + 1, j + 1, c + step, (i, j)) }
+                if j < m, let step = change(heard[i], said[j], locked, terms) { relax(i + 1, j + 1, c + step, (i, j)) }
                 if i + 1 < n, j < m, joined(heard[i] + heard[i + 1], said[j]) {
                     relax(i + 2, j + 1, c + 1, (i, j))
                 }
@@ -292,11 +346,34 @@ public enum PolishGuard {
     /// One change per 8 words said, at least one: more is a rewrite, not a correction.
     static func maxChanges(words: Int) -> Int { 1 + words / 8 }
 
-    /// 0 = the same word (diacritics aside), 1 = a misheard word fixed, nil = not allowed.
-    private static func change(_ a: String, _ b: String, _ locked: Set<String>) -> Int? {
+    /// 0 = the same word (diacritics aside), 1 = a misheard word fixed, nil = not allowed. `terms`: the context's
+    /// words (R60), which a word may become across alphabets.
+    private static func change(_ a: String, _ b: String, _ locked: Set<String>, _ terms: Set<String> = []) -> Int? {
         if a == b || fold(a) == fold(b) { return 0 }
         guard !locked.contains(a), !locked.contains(b), !hasDigit(a), !hasDigit(b) else { return nil }
-        return soundsAlike(a, b) ? 1 : nil
+        if soundsAlike(a, b) { return 1 }
+        return terms.contains(b) && soundsAlikeAcrossAlphabets(a, b) ? 1 : nil
+    }
+
+    /// A word heard in one alphabet and a context term written in the other with the same consonant sound
+    /// («дабформера» / "dubformer", «кирилл» / "kirill"); at least 3 consonants, so short words never match.
+    static func soundsAlikeAcrossAlphabets(_ a: String, _ b: String) -> Bool {
+        let sa = script(a), sb = script(b)
+        guard sa != sb, [sa, sb].allSatisfy({ $0 == .latin || $0 == .cyrillic }) else { return false }
+        let ka = soundKey(latinized(a)), kb = soundKey(latinized(b))
+        return ka.count >= 3 && ka == kb
+    }
+
+    /// Cyrillic letters spelled in Latin the way names are usually written («ж» → zh, «х» → h, «дж» → j).
+    private static func latinized(_ word: String) -> String {
+        let map: [Character: String] = [
+            "а": "a", "б": "b", "в": "v", "г": "g", "д": "d", "е": "e", "ё": "e", "ж": "zh", "з": "z", "и": "i",
+            "й": "y", "к": "k", "л": "l", "м": "m", "н": "n", "о": "o", "п": "p", "р": "r", "с": "s", "т": "t",
+            "у": "u", "ф": "f", "х": "h", "ц": "ts", "ч": "ch", "ш": "sh", "щ": "sch", "ъ": "", "ы": "y", "ь": "",
+            "э": "e", "ю": "yu", "я": "ya", "і": "i", "ї": "i", "є": "e", "ґ": "g", "ј": "j", "љ": "lj", "њ": "nj",
+            "ћ": "c", "ђ": "dj", "џ": "dz",
+        ]
+        return word.lowercased().replacingOccurrences(of: "дж", with: "j").map { map[$0] ?? String($0) }.joined()
     }
 
     /// Joining or splitting words: the same letters, only the spaces moved (any other change could slip a new
@@ -433,10 +510,11 @@ public enum PolishStep {
     public static let defaultTimeout: Duration = .seconds(5)
 
     /// `polish` returns the model's text, or nil when the model is not ready. It is cancelled at the limit.
-    /// `allowStyleChanges`: a rephrased result is accepted (`PolishGuard.restyled`).
+    /// `allowStyleChanges`: a rephrased result is accepted (`PolishGuard.restyled`). `context`: the text the model
+    /// was given as earlier text in the window (R60), for the guard.
     public static func run(
         _ text: String, enabled: Bool, timeout: Duration = defaultTimeout, protected: [String] = [],
-        allowStyleChanges: Bool = false, polish: @escaping @Sendable (String) async throws -> String?
+        allowStyleChanges: Bool = false, context: String = "", polish: @escaping @Sendable (String) async throws -> String?
     ) async -> (text: String, outcome: PolishOutcome) {
         guard enabled else { return (text, .off) }
         let reply = await withTimeout(timeout) { try await polish(text) }
@@ -445,8 +523,8 @@ public enum PolishStep {
         case .failed: return (text, .failed)
         case .done(nil): return (text, .notReady)
         case .done(let polished?):
-            guard let accepted = PolishGuard.accept(
-                original: text, polished: polished, protected: protected, allowStyleChanges: allowStyleChanges) else {
+            guard let accepted = PolishGuard.accept(original: text, polished: polished, protected: protected,
+                                                    allowStyleChanges: allowStyleChanges, context: context) else {
                 return (text, .rejected)
             }
             return (accepted, .polished)
