@@ -9,6 +9,10 @@ MainActor.assumeIsolated {
         Snapshots.render(to: folder)
         exit(0)
     }
+    if let seconds = ProcessInfo.processInfo.environment["MYNAH_UPDATE_PROBE"].flatMap(TimeInterval.init) {
+        app.setActivationPolicy(.prohibited)  // no Dock icon, no menu bar item
+        Updater.probe(seconds: seconds)
+    }
     #endif
     let delegate = AppDelegate()
     app.delegate = delegate

@@ -24,7 +24,7 @@
     <true/>
     <key>NSHighResolutionCapable</key>
     <true/>
-    <!-- Sparkle self-update (R54, R55): daily automatic check, always ask before installing. -->
+    <!-- Sparkle self-update (R54, R55): checks at launch and every hour (the minimum), always asks before installing. -->
     <key>SUFeedURL</key>
     <string>https://github.com/Artem-Babich/mynah/releases/latest/download/appcast.xml</string>
     <key>SUPublicEDKey</key>
@@ -32,7 +32,7 @@
     <key>SUEnableAutomaticChecks</key>
     <true/>
     <key>SUScheduledCheckInterval</key>
-    <integer>86400</integer>
+    <integer>3600</integer>
     <key>SUAllowsAutomaticUpdates</key>
     <false/>
     <key>NSMicrophoneUsageDescription</key>

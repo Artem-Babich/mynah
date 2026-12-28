@@ -83,6 +83,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         Log.info("launch \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?")")
         updater = Updater()
+        updater.onNoticeChange = { [weak self] in self?.refreshIcon() }
         L.current = settings.language
         NSApp.mainMenu = Self.makeMainMenu()
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -545,9 +546,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             case .error: return ("exclamationmark.triangle", .systemOrange)
             }
         }()
-        button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Mynah")
-        button.image?.isTemplate = tint == nil
-        button.contentTintColor = tint
+        // A scheduled check found an update (0.8.0): a dot on the icon, «⬆︎ Update available: …» in the menu.
+        let update = updater?.notice.version
+        StatusIcon.apply(to: button, symbol: symbol, tint: tint, dot: update != nil,
+                         accessibilityLabel: update.map { "Mynah, " + L.f(.menuUpdateAvailable, L.current, $0) } ?? "Mynah")
     }
 
     private var statusText: String {
@@ -576,7 +578,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if case .error = status { hasError = true }
         let input = StatusMenu.Input(
             status: statusText, hotkeyWarning: hotkeyWarning, recent: historyModel.entries.prefix(10).map(\.text),
-            accessibilityTrusted: Paster.isTrusted, hasError: hasError, polishFailed: polish.state.canRetry)
+            accessibilityTrusted: Paster.isTrusted, hasError: hasError, polishFailed: polish.state.canRetry,
+            update: updater.notice.version)
         for item in StatusMenu.items(input) { menu.addItem(menuItem(item)) }
     }
 
@@ -595,8 +598,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             recent.toolTip = text
             return recent
         case .action(let action):
-            let entry = NSMenuItem(title: action.title(), action: selector(action), keyEquivalent: action.keyEquivalent)
-            entry.target = action == .checkForUpdates ? updater : self
+            let entry = NSMenuItem(title: action.title(version: updater.notice.version), action: selector(action),
+                                   keyEquivalent: action.keyEquivalent)
+            entry.target = action == .checkForUpdates || action == .update ? updater : self
             return entry
         }
     }
@@ -605,7 +609,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         switch action {
         case .settings: return #selector(openSettings)
         case .howToUse: return #selector(openWelcome)
-        case .checkForUpdates: return #selector(Updater.checkForUpdates(_:))
+        // The update item brings up Sparkle's window for the update a scheduled check found.
+        case .checkForUpdates, .update: return #selector(Updater.checkForUpdates(_:))
         case .grantAccessibility: return #selector(openAccessibility)
         case .resetError: return #selector(clearError)
         case .quit: return #selector(quit)

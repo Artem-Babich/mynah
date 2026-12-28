@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// User story: once installed, Mynah keeps itself up to date. Once a day it looks for a new
+// User story: once installed, Mynah keeps itself up to date. At launch and then every hour (0.8.0; was: once a day) it looks for a new
 // version on its own, and when there is one it asks me before installing (Sparkle's standard
 // window) — it never installs silently. I can also check right away from the menu-bar menu.
 // The feed lives on the latest GitHub Release, and every update is signed, so Mynah only
@@ -26,11 +26,11 @@ struct UpdatesTests {
         try String(contentsOf: Self.repo.appendingPathComponent("resources/\(name)"), encoding: .utf8)
     }
 
-    @Test("Mynah checks for updates automatically, once a day, without asking whether it may")
+    @Test("Mynah checks for updates automatically, every hour (Sparkle's minimum), without asking whether it may")
     func dailyAutomaticCheck() throws {
         let info = try infoPlist()
         #expect(info["SUEnableAutomaticChecks"] as? Bool == true)
-        #expect(info["SUScheduledCheckInterval"] as? Int == 86_400)
+        #expect(info["SUScheduledCheckInterval"] as? Int == 3_600)
     }
 
     @Test("an update is never installed without asking: silent automatic installs are not offered")

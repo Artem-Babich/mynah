@@ -132,19 +132,30 @@ enum Snapshots {
         }
 
         // The menu-bar menu: the same items the app shows (StatusMenu), drawn like an NSMenu.
-        let menus: [(String, Bool, Bool, Bool)] = [
-            ("menu-1-ready", true, true, false),
-            ("menu-4-no-accessibility-no-history", false, false, false),
-            ("menu-5-polish-failed", true, true, true),
+        let menus: [(String, Bool, Bool, Bool, String?)] = [
+            ("menu-1-ready", true, true, false, nil),
+            ("menu-4-no-accessibility-no-history", false, false, false, nil),
+            ("menu-5-polish-failed", true, true, true, nil),
+            ("menu-6-update-available", true, true, false, "0.8.1"),  // a scheduled check found 0.8.1 (0.8.0)
+            ("menu-7-update-and-polish-failed", true, true, true, "0.8.1"),
         ]
-        for (name, withHistory, trusted, polishFailed) in menus {
+        for (name, withHistory, trusted, polishFailed, update) in menus {
             for lang in AppLanguage.allCases {
                 let keys = L.f(.tapOrHold, lang, HotkeyConfig.dictate.label)
                 let input = StatusMenu.Input(
                     status: L.f(.ready, lang, keys), recent: withHistory ? history.entries.map(\.text) : [],
-                    accessibilityTrusted: trusted, polishFailed: polishFailed)
-                write(MenuMock(items: StatusMenu.items(input, lang), lang: lang), size: MenuMock.size,
+                    accessibilityTrusted: trusted, polishFailed: polishFailed, update: update)
+                write(MenuMock(items: StatusMenu.items(input, lang), lang: lang, update: update), size: MenuMock.size,
                       background: .clear, to: dir.appendingPathComponent("\(name)-\(lang.rawValue).png"))
+            }
+        }
+
+        // The menu-bar icon without and with the update dot (0.8.0), on a light and a dark menu bar, enlarged.
+        for (theme, appearance, bar) in [("light", NSAppearance.Name.aqua, NSColor(white: 0.94, alpha: 1)),
+                                         ("dark", NSAppearance.Name.darkAqua, NSColor(white: 0.17, alpha: 1))] {
+            for (suffix, dot) in [("no-dot", false), ("dot", true)] {
+                writeIcon(dot: dot, appearance: appearance, bar: bar,
+                          to: dir.appendingPathComponent("icon-\(theme)-\(suffix).png"))
             }
         }
 
@@ -227,6 +238,39 @@ enum Snapshots {
         hosting.cacheDisplay(in: hosting.bounds, to: rep)
         try? rep.representation(using: .png, properties: [:])?.write(to: url)
         print(url.path)
+    }
+
+    /// The real status-item drawing (StatusIcon on a borderless button) on a strip of menu bar, with the usual white
+    /// margin, drawn at 8× (scaled bounds, so the symbol stays vector-sharp) so the dot can be judged.
+    private static func writeIcon(dot: Bool, appearance: NSAppearance.Name, bar: NSColor, to url: URL) {
+        let strip = CGSize(width: 44, height: 24), scale: CGFloat = 8, margin: CGFloat = 4
+        let size = CGSize(width: strip.width + 2 * margin, height: strip.height + 2 * margin)
+        let root = Fill(frame: CGRect(x: 0, y: 0, width: size.width * scale, height: size.height * scale), color: .white)
+        root.bounds = CGRect(origin: .zero, size: size)
+        let menuBar = Fill(frame: CGRect(x: margin, y: margin, width: strip.width, height: strip.height), color: bar)
+        root.addSubview(menuBar)
+        let button = NSButton(frame: CGRect(x: (strip.width - 24) / 2, y: 1, width: 24, height: 22))
+        button.isBordered = false
+        button.imagePosition = .imageOnly
+        StatusIcon.apply(to: button, symbol: "mic", tint: nil, dot: dot, accessibilityLabel: "Mynah")
+        button.contentTintColor = .labelColor  // the menu bar draws the template symbol in full black / white
+        menuBar.addSubview(button)
+        let window = NSWindow(contentRect: root.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.appearance = NSAppearance(named: appearance)
+        window.contentView = root
+        root.bounds = CGRect(origin: .zero, size: size)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        guard let rep = root.bitmapImageRepForCachingDisplay(in: root.bounds) else { return }
+        root.cacheDisplay(in: root.bounds, to: rep)
+        try? rep.representation(using: .png, properties: [:])?.write(to: url)
+        print(url.path)
+    }
+
+    private final class Fill: NSView {
+        let color: NSColor
+        init(frame: CGRect, color: NSColor) { self.color = color; super.init(frame: frame) }
+        required init?(coder: NSCoder) { nil }
+        override func draw(_ dirtyRect: NSRect) { color.setFill(); bounds.fill() }
     }
 
     /// Offscreen, the vibrant material of the sidebar's selected row caches as a black block. Drawn instead as the
@@ -331,6 +375,7 @@ private struct MenuMock: View {
     static let size = CGSize(width: 380, height: 420)
     let items: [StatusMenu.Item]
     let lang: AppLanguage
+    var update: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -354,7 +399,7 @@ private struct MenuMock: View {
         case .recent(let title, _):
             line(title)
         case .action(let action):
-            line(action.title(lang), trailing: action.keyEquivalent.isEmpty ? nil : "⌘" + action.keyEquivalent)
+            line(action.title(lang, version: update), trailing: action.keyEquivalent.isEmpty ? nil : "⌘" + action.keyEquivalent)
         }
     }
 

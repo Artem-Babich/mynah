@@ -1,7 +1,7 @@
 # Mynah
 
 Local push-to-talk dictation for macOS. ⌥W → speak → text appears in the active app.
-Speech models, picked from the menu bar or Settings → General:
+Speech models, picked in Settings → General:
 - **Parakeet TDT v3** (default, 25 languages) on the Neural Engine via [FluidAudio](https://github.com/FluidInference/FluidAudio);
 - **tinyasr** `en-ru-uk` (English, Russian, Ukrainian) and `bg-sr-hr-bs-sl-mk` (Bulgarian, Serbian, Croatian, Bosnian, Slovenian, Macedonian) via [tinyasr](https://github.com/dkaraush/tinyasr) — small (~35 MB) models with their own live preview.
   Settings → General → **Recognition languages** limits a tinyasr model to the languages you check (e.g. uncheck Ukrainian if Russian comes out as Ukrainian).
@@ -31,10 +31,12 @@ brew install --cask mynah
 1. Allow **Microphone** when asked.
 2. Allow **Accessibility** (System Settings → Privacy & Security → Accessibility → Mynah) — needed to paste the text.
 3. The speech model (~470 MB) downloads once; the menu-bar icon shows progress. After that everything runs offline.
-   You can pick another model right in that step of the Welcome window, in the menu bar or in Settings.
+   You can pick another model right in that step of the Welcome window or in Settings → General.
    A tinyasr model is downloaded the first time you choose it (to `~/Library/Application Support/Mynah/Models/tinyasr`).
 
-**Updates**: since 0.5.0 Mynah checks for a new version once a day and asks before installing it; menu bar →
+**Updates**: Mynah checks for a new version at launch and then every hour (since 0.8.0; once a day since 0.5.0) and
+never installs without asking. When there is one, a small dot appears on the menu-bar icon and the menu says
+**⬆︎ Update available: <version>…**; click it to install, be reminded later or skip that version. Menu bar →
 **Check for Updates…** checks right away. Updating from 0.4.0 or older: `brew upgrade --cask mynah` or download the DMG once more.
 
 ## Build from source
@@ -49,7 +51,7 @@ tinyasr models in `~/Library/Application Support/Mynah/Models/tinyasr`, the text
 `scripts/build-llama.sh` (called by `build-app.sh`) downloads a pinned llama.cpp source release and builds it with `cmake` + `ninja`.
 
 ## Use
-Menu bar → **Speech model**: Parakeet v3 / tinyasr models (the choice is remembered).
+Settings → General → **Speech model**: Parakeet v3 / tinyasr models (the choice is remembered).
 Menu bar → **Settings…** (⌘,): speech model and its recognition languages (tinyasr), interface language (English / Русский), shortcuts, sounds, microphone, media pause, live bar on/off, launch at login, vocabulary replacements, stats.
 
 | Action | Result |
