@@ -41,7 +41,8 @@ final class SettingsWindowController {
     }
 }
 
-private struct SettingsView: View {
+/// The whole window: sidebar + page (internal for the debug snapshots).
+struct SettingsView: View {
     @ObservedObject var settings: SettingsModel
     @ObservedObject var history: HistoryModel
 

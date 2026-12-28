@@ -36,6 +36,24 @@ struct SpeechModelTests {
         #expect(SpeechModel.tinyasrBgSrHrBsSlMk.title(.en).contains("Serbian"))
     }
 
+    // User story (0.7.9): the name of the six-language tinyasr model fits the model list in Settings (usual and
+    // narrow window) and in Welcome, in English and Russian. It says how many languages there are and names the
+    // first three; the checkboxes under the list name all six.
+    @Test("the bg-sr-hr-bs-sl-mk model is named by its language count and first three languages, not all six")
+    func shortSixLanguageTitle() {
+        #expect(SpeechModel.tinyasrBgSrHrBsSlMk.title(.en) == "tinyasr — 6 languages: Bulgarian, Serbian, Croatian…")
+        #expect(SpeechModel.tinyasrBgSrHrBsSlMk.title(.ru) == "tinyasr — 6 языков: болгарский, сербский, хорватский…")
+    }
+
+    @Test("no model name is longer than 55 characters, so each fits the Settings list and Welcome")
+    func titlesFit() {
+        for model in SpeechModel.allCases {
+            for lang in AppLanguage.allCases {
+                #expect(model.title(lang).count <= 55, "\(model.title(lang))")
+            }
+        }
+    }
+
     @Test("Parakeet is fetched by FluidAudio, so Mynah downloads no files for it")
     func parakeetFiles() {
         #expect(SpeechModel.parakeetV3.files.isEmpty)

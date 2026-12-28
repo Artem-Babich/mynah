@@ -3,7 +3,7 @@ import Foundation
 
 /// The Settings window's pages, in sidebar order.
 public enum SettingsPage: String, CaseIterable, Identifiable {
-    case home, shortcuts, vocabulary, sound, general
+    case home, general, shortcuts, sound, vocabulary  // 0.7.9 (was: home, shortcuts, vocabulary, sound, general)
     public var id: String { rawValue }
 
     public func title(_ lang: AppLanguage) -> String {

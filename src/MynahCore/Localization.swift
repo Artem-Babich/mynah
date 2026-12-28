@@ -185,7 +185,7 @@ public enum L {
         .speechModel: "Speech model",
         .modelParakeet: "Parakeet v3 — 25 languages (default)",
         .modelTinyEnRuUk: "tinyasr — English, Russian, Ukrainian",
-        .modelTinyBgSrHrBsSlMk: "tinyasr — Bulgarian, Serbian, Croatian, Bosnian, Slovenian, Macedonian",
+        .modelTinyBgSrHrBsSlMk: "tinyasr — 6 languages: Bulgarian, Serbian, Croatian…",  // all six: Recognition languages
         .errDownloadChecksum: "the downloaded file is damaged (checksum mismatch) — try again",
         .errDownloadArchive: "the downloaded file can't be unpacked — try again",
         .modelChoice: "%@ · ~%d MB",
@@ -343,7 +343,7 @@ public enum L {
         .speechModel: "Модель распознавания",
         .modelParakeet: "Parakeet v3 — 25 языков (по умолчанию)",
         .modelTinyEnRuUk: "tinyasr — английский, русский, украинский",
-        .modelTinyBgSrHrBsSlMk: "tinyasr — болгарский, сербский, хорватский, боснийский, словенский, македонский",
+        .modelTinyBgSrHrBsSlMk: "tinyasr — 6 языков: болгарский, сербский, хорватский…",
         .errDownloadChecksum: "скачанный файл повреждён (не совпала контрольная сумма) — попробуйте ещё раз",
         .errDownloadArchive: "скачанный файл не распаковывается — попробуйте ещё раз",
         .modelChoice: "%@ · ~%d МБ",
