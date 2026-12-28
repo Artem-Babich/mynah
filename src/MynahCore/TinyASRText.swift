@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import Foundation
 
-/// tinyasr returns UTF-8 JSON; these turn it into display / paste text (R21, R50).
-private struct Word: Decodable { let text: String }
+/// tinyasr returns UTF-8 JSON; these turn it into display / paste text (R21, R50). `conf`: how sure the recognizer
+/// was of the word, 0…1 (vendor/tinyasr/PATCHES.md; nil from an older library).
+private struct Word: Decodable {
+    let text: String
+    let conf: Double?
+}
 
 private struct Event: Decodable {
     let type: String
@@ -35,9 +39,11 @@ public struct TinyASRLiveText: Sendable {
 
 /// Final text from the full-context pass: each `tinyasr_file_next` piece is a JSON array of words.
 public enum TinyASRFileText {
-    public static func join(_ pieces: [String]) -> String {
-        pieces.flatMap { piece in
-            ((try? JSONDecoder().decode([Word].self, from: Data(piece.utf8))) ?? []).map(\.text)
-        }.joined(separator: " ")
+    public static func join(_ pieces: [String]) -> String { recognition(pieces).text }
+
+    /// The text and the words heard below `threshold` (R58, 0.8.5).
+    public static func recognition(_ pieces: [String], threshold: Double = WordConfidence.threshold) -> Recognition {
+        let words = pieces.flatMap { piece in (try? JSONDecoder().decode([Word].self, from: Data(piece.utf8))) ?? [] }
+        return WordConfidence.recognition(words.map { ($0.text, $0.conf) }, threshold: threshold)
     }
 }

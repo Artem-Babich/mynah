@@ -984,6 +984,15 @@ pub struct Token {
     pub id: u32,
     pub frame: u32,
     pub logp: f32,
+    /// Mynah patch (PATCHES.md): log-probability among the non-blank outputs (how sure of the token once one is emitted).
+    pub nb: f32,
+}
+
+/// log(sum(exp(v))) over all of `v` but `skip`.
+fn lse_except(v: &[f32], skip: Option<usize>) -> f32 {
+    let others = || v.iter().enumerate().filter(move |(j, _)| Some(*j) != skip).map(|(_, &x)| x);
+    let m = others().fold(f32::MIN, f32::max);
+    m + ln(others().map(|x| exp(x - m)).sum::<f32>())
 }
 
 
@@ -1867,7 +1876,8 @@ impl Model {
                     break;
                 }
                 let lse = crate::kernels::log_sum_exp(&logit, m);
-                toks.push(Token { id, frame: frame0 + i as u32, logp: m - lse });
+                let nb = m - lse_except(&logit, ids.iter().position(|&x| x == 0));
+                toks.push(Token { id, frame: frame0 + i as u32, logp: m - lse, nb });
                 self.advance(dec, id);
             }
         }
@@ -1887,6 +1897,8 @@ impl Model {
         for i in 0..t {
             let mut cand: Vec<(f32, usize, usize, f32)> = Vec::new(); // (score, hyp, output index, token logp)
             let nh = hyps.len();
+            let blank = ids.iter().position(|&x| x == 0);
+            let mut lnb: Vec<f32> = Vec::with_capacity(nh); // per hypothesis: log of its non-blank mass
             let hrows = self.joint_rows(&ep, i, &hyps.iter().map(|h| &h.dec).collect::<Vec<_>>());
             let lg = out.apply(&hrows, nh);
             let vn = lg.len() / nh;
@@ -1894,6 +1906,7 @@ impl Model {
                 let logit = &lg[hi * vn..(hi + 1) * vn];
                 let m = logit.iter().cloned().fold(f32::MIN, f32::max);
                 let lse = crate::kernels::log_sum_exp(logit, m);
+                lnb.push(lse_except(logit, blank) - lse);
                 for (k, &v) in logit.iter().enumerate() {
                     cand.push((hy.logp + v - lse, hi, k, v - lse));
                 }
@@ -1907,7 +1920,7 @@ impl Model {
                 let mut hy = hyps[hi].clone();
                 hy.logp = score;
                 if id != 0 {
-                    hy.toks.push(Token { id, frame: frame0 + i as u32, logp: lp });
+                    hy.toks.push(Token { id, frame: frame0 + i as u32, logp: lp, nb: lp - lnb[hi] });
                     hy.pending = true;
                 }
                 if let Some(o) = next.iter_mut().find(|o| o.toks.len() == hy.toks.len() && o.toks.iter().zip(&hy.toks).all(|(a, b)| a.id == b.id)) {
@@ -1971,6 +1984,7 @@ impl Model {
                 for (hi, hy) in cur.iter().enumerate() {
                     let lt = lsm(&lgall[hi * vn..(hi + 1) * vn]);
                     let ld = lsm(&ldall[hi * dn..(hi + 1) * dn]);
+                    let lnb = lse_except(&lt, ids.iter().position(|&x| x == 0));
                     // this hypothesis' best `beam` (token, duration) pairs
                     let mut cand: Vec<(f32, usize, usize)> = Vec::new();
                     let mut order: Vec<usize> = (0..lt.len()).collect();
@@ -1991,7 +2005,7 @@ impl Model {
                         let mut nh = hy.clone();
                         nh.logp = score;
                         if id != 0 {
-                            nh.toks.push(Token { id, frame: i as u32, logp: lt[k] });
+                            nh.toks.push(Token { id, frame: i as u32, logp: lt[k], nb: lt[k] - lnb });
                             nh.pending = true;
                         }
                         if d == 0 {
@@ -2051,7 +2065,8 @@ impl Model {
                 d = argmax(&dl, 0);
                 let m = logit[best];
                 let lse = crate::kernels::log_sum_exp(&logit, m);
-                toks.push(Token { id, frame: frame0 + i as u32, logp: m - lse });
+                let nb = m - lse_except(&logit, ids.iter().position(|&x| x == 0));
+                toks.push(Token { id, frame: frame0 + i as u32, logp: m - lse, nb });
                 self.advance(dec, id);
                 dec.run = if d == 0 { dec.run + 1 } else { 0 };
                 if dec.run >= TDT_MAX_SYM {
@@ -2374,6 +2389,19 @@ fn vad_thresholds(text: &BTreeMap<String, String>) -> R<(f32, f32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Mynah patch (PATCHES.md): a token's confidence counts only the non-blank outputs: p(token) / (1 - p(blank)).
+    /// (TDT spreads an emission over frames, so blank takes most of a frame's mass even for a token it is sure of.)
+    #[test]
+    fn non_blank_confidence() {
+        let lp = [0.5f32.ln(), 0.3f32.ln(), 0.2f32.ln()]; // blank, then two tokens
+        assert!((lse_except(&lp, Some(0)) - 0.5f32.ln()).abs() < 1e-5);
+        assert!(((lp[1] - lse_except(&lp, Some(0))).exp() - 0.6).abs() < 1e-5);
+        let logits = [3.0f32, 1.0, -1.0]; // not normalized: the same ratio
+        let p: Vec<f32> = logits.iter().map(|x| x.exp()).collect();
+        assert!(((logits[1] - lse_except(&logits, Some(0))).exp() - p[1] / (p[1] + p[2])).abs() < 1e-5);
+        assert!((lse_except(&lp, None) - 0.0).abs() < 1e-5);
+    }
 
     fn map(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
         pairs.iter().map(|&(k, v)| (k.into(), v.into())).collect()

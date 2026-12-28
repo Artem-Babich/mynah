@@ -114,7 +114,9 @@ void tinyasr_set_parallel_for(tinyasr_models *m, tinyasr_parallel_for parallel_f
  * the surest wins (that many times the cost). Starts from start_lang (may be NULL: the first).
  * clock: monotonic seconds, or NULL. beam: beam width of the full-context passes (0: the default, 4; 1: greedy,
  * fastest; streaming text is always greedy). push / finish return a JSON array of events:
- *   {"type":"commit","words":[{"text":"Hello,","start":0.52,"end":0.9}, ...]}   final words, appended
+ *   {"type":"commit","words":[{"text":"Hello,","start":0.52,"end":0.9,"conf":0.97}, ...]}   final words, appended
+ *   (Mynah patch, PATCHES.md: "conf" in every word, 0..1: of its least sure token with a letter or digit, the
+ *   probability among the non-blank outputs)
  *   {"type":"replace","words":[...]}   at finish when tinypar is set: replaces all committed words of the session with full-context paragraphs
  *   {"type":"partial","open":[...],"tail":[...]}   words not final yet (replace the previous partial); in a pause the
  *                                                  end-of-turn head says the speaker goes on after, the last ends "..."
@@ -131,7 +133,7 @@ const char *tinyasr_session_lang(const tinyasr_session *s); /* the current langu
 void tinyasr_session_free(tinyasr_session *s);
 
 /* A recorded file (copied; langs and beam as for sessions): only the full-context pass, piece by piece. next returns the next piece's final
- * words as a JSON array of {"text","start","end"} (seconds), or NULL at the end. NULL if m is NULL. */
+ * words as a JSON array of {"text","start","end","conf"} (seconds; conf 0..1, Mynah patch), or NULL at the end. NULL if m is NULL. */
 tinyasr_file *tinyasr_file_new(const tinyasr_models *m, const float *pcm, size_t n, const char *langs, uint32_t beam);
 const char *tinyasr_file_lang(const tinyasr_file *f);
 const char *tinyasr_file_next(tinyasr_file *f);

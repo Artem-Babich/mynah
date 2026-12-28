@@ -40,6 +40,20 @@ public actor ParakeetEngine {
         return try await manager.transcribe(samples, decoderState: &state).text
     }
 
+    /// With the words below `WordConfidence.threshold` (0.8.5): FluidAudio gives each token's probability.
+    public func recognize(samples: [Float]) async throws -> Recognition {
+        let (text, words) = try await words(samples: samples)
+        return Recognition(text: text, uncertain: WordConfidence.recognition(words).uncertain)
+    }
+
+    /// The pass's text and its words with their confidences (`mynah-cli words`).
+    public func words(samples: [Float]) async throws -> (text: String, words: [(text: String, conf: Double?)]) {
+        guard let manager else { throw EngineError.notLoaded }
+        var state = TdtDecoderState.make(decoderLayers: await manager.decoderLayerCount)
+        let result = try await manager.transcribe(samples, decoderState: &state)
+        return (result.text, WordConfidence.words(fromTokens: (result.tokenTimings ?? []).map { ($0.token, Double($0.confidence)) }))
+    }
+
     public func transcribe(file url: URL) async throws -> String {
         guard let manager else { throw EngineError.notLoaded }
         var state = TdtDecoderState.make(decoderLayers: await manager.decoderLayerCount)

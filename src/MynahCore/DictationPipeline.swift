@@ -118,6 +118,10 @@ public final class DictationPipeline {
     /// The text to polish and this dictation's text polished before it (0.8.3, `dictationContext`), for the model's
     /// prompt and the guard.
     public typealias ContextualPolish = @Sendable (String, String) async -> (text: String, outcome: PolishOutcome)
+    /// Recognition with the words the recognizer was unsure of (0.8.5, `WordConfidence`).
+    public typealias Recognize = @Sendable ([Float]) async throws -> Recognition
+    /// `ContextualPolish` that also gets the words this dictation was heard unsure of (0.8.5), to mark for the model.
+    public typealias MarkedPolish = @Sendable (String, String, Set<String>) async -> (text: String, outcome: PolishOutcome)
 
     private struct Unit {
         let recognized: String
@@ -144,9 +148,11 @@ public final class DictationPipeline {
     private static let unheardPiece = 160_000  // 10 s
     private static let lookAheadSpacing = 24_000  // at most one look-ahead per 1.5 s of audio
 
-    private let transcribe: Transcribe
+    private let recognize: Recognize
     private let prepare: (String) -> String?
-    private let polish: ContextualPolish
+    private let polish: MarkedPolish
+    /// The words recognized unsure in this dictation so far (0.8.5); polish marks them wherever they appear.
+    private var uncertain: Set<String> = []
     private var segmenter = PauseSegmenter()
     private var fed = 0
     private var buffer: [Float] = []
@@ -180,11 +186,18 @@ public final class DictationPipeline {
     }
 
     /// `contextualPolish` also gets this dictation's text polished before the text (0.8.3).
-    public init(transcribe: @escaping Transcribe, prepare: @escaping (String) -> String?,
-                contextualPolish: @escaping ContextualPolish) {
-        self.transcribe = transcribe
+    public convenience init(transcribe: @escaping Transcribe, prepare: @escaping (String) -> String?,
+                            contextualPolish: @escaping ContextualPolish) {
+        self.init(recognize: { Recognition(text: try await transcribe($0)) }, prepare: prepare,
+                  markedPolish: { text, dictation, _ in await contextualPolish(text, dictation) })
+    }
+
+    /// `recognize` also gives the words heard unsure, which `markedPolish` gets (0.8.5).
+    public init(recognize: @escaping Recognize, prepare: @escaping (String) -> String?,
+                markedPolish: @escaping MarkedPolish) {
+        self.recognize = recognize
         self.prepare = prepare
-        self.polish = contextualPolish
+        self.polish = markedPolish
     }
 
     /// The recorder's next samples (16 kHz mono).
@@ -251,7 +264,7 @@ public final class DictationPipeline {
         var tailWords = 0
         if !fallback, heardAfterCut || end - lastCut >= Self.minTail {
             do {
-                let raw = try await transcribe(Self.padded(all[lastCut..<end]))
+                let raw = heard(try await recognize(Self.padded(all[lastCut..<end])))
                 let words = recognizedWords.count
                 recognized(raw, flushNow: false)  // nothing on silence
                 tailSeconds = Double(end - lastCut) / 16_000
@@ -263,7 +276,7 @@ public final class DictationPipeline {
             await polishChain?.value
             units = []
             pending = ""
-            recognized(try await transcribe(all), flushNow: false)
+            recognized(heard(try await recognize(all)), flushNow: false)
         }
         let sttSeconds = Date().timeIntervalSince(t0)
         let t1 = Date()
@@ -319,12 +332,12 @@ public final class DictationPipeline {
     private func enqueuePiece(_ range: Range<Int>) {
         let audio = Self.padded(buffer[range])
         let previous = sttChain
-        let transcribe = transcribe
+        let recognize = recognize
         sttChain = Task { [weak self] in
             await previous?.value
             guard let self, !self.failed, !Task.isCancelled else { return }
             do {
-                let raw = try await transcribe(audio)
+                let raw = self.heard(try await recognize(audio))
                 self.pieces += 1
                 self.recognized(raw)
                 self.progress()
@@ -338,11 +351,11 @@ public final class DictationPipeline {
     private func enqueueLookAhead(_ range: Range<Int>) {
         let audio = Self.padded(buffer[range])
         let previous = sttChain
-        let transcribe = transcribe
+        let recognize = recognize
         sttChain = Task { [weak self] in
             await previous?.value
             guard let self, !self.failed, !self.stopped, !Task.isCancelled,
-                  let raw = try? await transcribe(audio), let text = self.prepare(raw).map(Self.joinPauses)
+                  let recognition = try? await recognize(audio), let text = self.prepare(self.heard(recognition)).map(Self.joinPauses)
             else { return }
             // Joined to the text that waits, as the piece will be (`recognized`, 0.8.3).
             let pending = self.pending
@@ -351,6 +364,12 @@ public final class DictationPipeline {
             // Not the last sentence: it may be unfinished (the recognizer ends any audio with a full stop).
             for sentence in Self.sentences(base).dropLast() where Self.endsSentence(sentence) { self.polishAhead(sentence) }
         }
+    }
+
+    /// The text of a recognition; its unsure words join the dictation's (0.8.5).
+    private func heard(_ recognition: Recognition) -> String {
+        uncertain.formUnion(recognition.uncertain)
+        return recognition.text
     }
 
     /// `flushNow`: false at stop, where `finish` flushes everything at once.
@@ -429,7 +448,7 @@ public final class DictationPipeline {
         if let last = units.last, last.recognized.count + 1 + sentence.count <= Self.maxJoinedChars,
            Self.continues(last.recognized, with: sentence) {
             let joined = Self.joinPauses(last.recognized + " " + sentence)
-            let result = await polish(joined, dictationContext(upTo: units.count - 1))
+            let result = await polish(joined, dictationContext(upTo: units.count - 1), uncertain)
             if result.outcome != .rejected || last.outcome != .polished {
                 units[units.count - 1] = Unit(recognized: joined, text: Self.trimmed(result.text), outcome: result.outcome,
                                               beforeStop: !stopped)
@@ -444,7 +463,7 @@ public final class DictationPipeline {
         if let ready = ahead[Self.key(sentence)] {
             return Unit(recognized: sentence, text: ready.text, outcome: ready.outcome, beforeStop: true)
         }
-        let result = await polish(sentence, dictationContext(upTo: units.count))
+        let result = await polish(sentence, dictationContext(upTo: units.count), uncertain)
         return Unit(recognized: sentence, text: Self.trimmed(result.text), outcome: result.outcome, beforeStop: !stopped)
     }
 
@@ -486,7 +505,7 @@ public final class DictationPipeline {
                 self.aheadQueued.remove(key)
                 return
             }
-            let result = await self.polish(sentence, self.dictationContext())
+            let result = await self.polish(sentence, self.dictationContext(), self.uncertain)
             if result.outcome == .polished || result.outcome == .rejected {
                 self.ahead[key] = (result.text.trimmingCharacters(in: .whitespacesAndNewlines), result.outcome)
             }
