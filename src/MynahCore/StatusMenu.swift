@@ -4,6 +4,7 @@ import Foundation
 /// What the menu-bar menu lists, top to bottom. Pure: the app turns each item into an NSMenuItem. No text polish item
 /// (0.7.4, R58): its progress, error and «Retry» are in the Welcome window and Settings → General. No «Speech model ›»
 /// submenu (0.7.8, R47): the model is chosen in Settings → General, which also shows its download and error.
+/// An update found by a scheduled check gets its own item under the status (0.8.0, R54).
 public enum StatusMenu {
     public enum Item: Equatable, Sendable {
         /// Greyed-out text: the status line, a hotkey warning, «No recordings yet», «Recent».
@@ -19,9 +20,14 @@ public enum StatusMenu {
         case settings, howToUse, checkForUpdates, grantAccessibility, resetError, quit
         /// «⚠️ Polish isn't working» under the status while the polish model failed (0.7.5): opens Settings → General.
         case polishFailed
+        /// «⬆︎ Update available: 0.8.1…» right under the status while a scheduled check found an update (0.8.0, R54):
+        /// opens Sparkle's standard window for it, like «Check for Updates…».
+        case update
 
-        public func title(_ language: AppLanguage = L.current) -> String {
+        /// `version`: the update's version, used only by `.update`.
+        public func title(_ language: AppLanguage = L.current, version: String? = nil) -> String {
             switch self {
+            case .update: return "⬆︎ " + L.f(.menuUpdateAvailable, language, version ?? "")
             case .settings: return L.t(.menuSettings, language)
             case .howToUse: return L.t(.menuHowToUse, language)
             case .checkForUpdates: return L.t(.menuCheckForUpdates, language)
@@ -52,20 +58,24 @@ public enum StatusMenu {
         public var hasError: Bool
         /// The polish model failed (download error, full disk): a warning line under the status (0.7.4).
         public var polishFailed: Bool
+        /// The version a scheduled check found (UpdateNotice): «⬆︎ Update available: …» under the status (0.8.0).
+        public var update: String?
 
         public init(status: String, hotkeyWarning: String? = nil, recent: [String] = [], accessibilityTrusted: Bool = true,
-                    hasError: Bool = false, polishFailed: Bool = false) {
+                    hasError: Bool = false, polishFailed: Bool = false, update: String? = nil) {
             self.status = status
             self.hotkeyWarning = hotkeyWarning
             self.recent = recent
             self.accessibilityTrusted = accessibilityTrusted
             self.hasError = hasError
             self.polishFailed = polishFailed
+            self.update = update
         }
     }
 
     public static func items(_ input: Input, _ language: AppLanguage = L.current) -> [Item] {
         var items: [Item] = [.info(input.status)]
+        if input.update != nil { items.append(.action(.update)) }
         if input.polishFailed { items.append(.action(.polishFailed)) }
         if let warning = input.hotkeyWarning { items.append(.info("⚠️ " + L.f(.hotkeyTaken, language, warning))) }
         items.append(.separator)
