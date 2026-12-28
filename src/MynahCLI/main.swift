@@ -182,15 +182,17 @@ do {
         }
         let debug = ProcessInfo.processInfo.environment["MYNAH_PIPELINE_DEBUG"] != nil
         let clock = Date()
-        let polish: DictationPipeline.Polish = { text in
+        let polish: DictationPipeline.ContextualPolish = { text, dictation in
             let t = Date()
             let context = gate.context
-            let r = await PolishStep.run(text, enabled: true, allowStyleChanges: style.allowStyleChanges, context: context) {
-                try await polisher.polish($0, style: style, context: context)
+            let r = await PolishStep.run(text, enabled: true, allowStyleChanges: style.allowStyleChanges, context: context,
+                                         dictation: dictation) {
+                try await polisher.polish($0, style: style, context: context, dictation: dictation)
             }
             if debug {
-                FileHandle.standardError.write(Data(String(format: "[%6.2f] polish %3d chars %.2fs %@ | %@\n",
-                    t.timeIntervalSince(clock), text.count, Date().timeIntervalSince(t), r.outcome.rawValue, text).utf8))
+                FileHandle.standardError.write(Data(String(format: "[%6.2f] polish %3d chars (dictation so far %3d) %.2fs %@ | %@ -> %@\n",
+                    t.timeIntervalSince(clock), text.count, dictation.count, Date().timeIntervalSince(t), r.outcome.rawValue,
+                    text, r.text).utf8))
             }
             return r
         }
@@ -199,14 +201,14 @@ do {
         let raw = try await engine.transcribe(samples: samples)
         let t1 = Date()
         // With MYNAH_CONTEXT_RACE the context must not be in the cache before playing: «before» polishes without it.
-        let before = race == nil ? await polish(TranscriptCleaner.clean(raw) ?? "")
+        let before = race == nil ? await polish(TranscriptCleaner.clean(raw) ?? "", "")
             : await PolishStep.run(TranscriptCleaner.clean(raw) ?? "", enabled: true) { try await polisher.polish($0, style: style) }
         let t2 = Date()
         print(String(format: "before: stt %.2fs + polish %.2fs = %.2fs (%d chars)", t1.timeIntervalSince(t0),
                      t2.timeIntervalSince(t1), t2.timeIntervalSince(t0), before.text.count))
         let pipeline = await MainActor.run {
             DictationPipeline(transcribe: { try await engine.transcribe(samples: $0) },
-                              prepare: { TranscriptCleaner.clean($0) }, polish: polish)
+                              prepare: { TranscriptCleaner.clean($0) }, contextualPolish: polish)
         }
         let chunk = Int(SpeechEngines.sampleRate / 10)
         let warmup: Task<Void, Never>? = race == nil || contextText.isEmpty ? nil : Task {

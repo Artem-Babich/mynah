@@ -146,12 +146,14 @@ public actor TextPolisher {
 
     /// The model's correction of `text` in `style`, or nil when the model is not loaded. Stops early when the task
     /// is cancelled (the polish time limit, `PolishStep`). An answer longer than `PolishPrompt.maxOutputTokens` is
-    /// not used (`.outputLimit`: the dictation is pasted as recognized). `context`: the earlier text in the window (R60),
-    /// left out when the dictation would not fit with it.
-    public func polish(_ text: String, style: PolishStyle = .default, context earlier: String = "") throws -> String? {
+    /// not used (`.outputLimit`: the dictation is pasted as recognized). `context`: the earlier text in the window (R60);
+    /// `dictation`: this dictation's text polished so far (0.8.3). When the text would not fit with them, the
+    /// dictation's text is left out first, then the window's.
+    public func polish(_ text: String, style: PolishStyle = .default, context earlier: String = "",
+                       dictation: String = "") throws -> String? {
         guard let context, let model, let sampler else { return nil }
         let vocab = llama_model_get_vocab(model)
-        let parts = PolishPrompt.parts(text, style: style, context: earlier)
+        let parts = PolishPrompt.parts(text, style: style, context: earlier, dictation: dictation)
         let transcript = tokenize(parts.transcript, special: false)
         let input = tokenize(parts.open, special: true) + transcript + tokenize(parts.close, special: true)
         let maxOutput = Int32(PolishPrompt.maxOutputTokens(transcriptTokens: transcript.count,
@@ -159,6 +161,7 @@ public actor TextPolisher {
         try usePrefix(parts.prefix)
         let prefixTokens = Int32(cached.count)
         guard prefixTokens + Int32(input.count) + maxOutput <= Int32(Self.contextTokens) else {
+            if !dictation.isEmpty { return try polish(text, style: style, context: earlier) }
             if !earlier.isEmpty { return try polish(text, style: style, context: "") }
             throw PolishError.tooLong
         }
@@ -233,7 +236,8 @@ public actor TextPolisher {
     public func prepare(progress: (@Sendable (Double) -> Void)?) async throws { throw PolishError.unsupported }
     public func unload() {}
     public func warm(_ style: PolishStyle, context: String = "") throws {}
-    public func polish(_ text: String, style: PolishStyle = .default, context: String = "") throws -> String? { nil }
+    public func polish(_ text: String, style: PolishStyle = .default, context: String = "",
+                       dictation: String = "") throws -> String? { nil }
     #endif
 }
 

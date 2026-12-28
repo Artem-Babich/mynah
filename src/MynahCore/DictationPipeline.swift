@@ -75,11 +75,16 @@ public struct PauseSegmenter: Sendable {
 /// speech after the last pause is left:
 /// - a pause (`PauseSegmenter`) closes a piece; pieces are recognized in order;
 /// - recognized text is polished sentence by sentence, in order; an unfinished sentence waits for the next piece;
+/// - (0.8.3, rolling polish) every sentence is polished with this dictation's text polished so far as context;
+///   «...» where the recognizer paused is not the end of a sentence (`joinPauses`): a piece that ends so waits for the
+///   next one (polished ahead for a stop right after it); a sentence that probably goes on with the one before it
+///   (`continues`) is polished together with it, and the result replaces that sentence, in the pasted text and in the
+///   live bar;
 /// - at a short pause the open piece is recognized ahead and its sentences but the last one are polished ahead, so
 ///   when the same sentence comes out of the piece's own recognition, its polished text is ready;
 /// - at stop only the rest after the last piece is recognized, always (0.8.1: quiet last words the pause detector did
 ///   not hear are not lost); silence after speech it heard there is cut off, 3 s after that speech. A last sentence
-///   the rest goes on with is polished again together with the rest.
+///   the rest goes on with is polished again together with the rest (the same joining as while recording).
 /// If a piece fails to be recognized, `finish` recognizes the whole recording in one pass, as before 0.7.4.
 @MainActor
 public final class DictationPipeline {
@@ -110,6 +115,9 @@ public final class DictationPipeline {
 
     public typealias Transcribe = @Sendable ([Float]) async throws -> String
     public typealias Polish = @Sendable (String) async -> (text: String, outcome: PolishOutcome)
+    /// The text to polish and this dictation's text polished before it (0.8.3, `dictationContext`), for the model's
+    /// prompt and the guard.
+    public typealias ContextualPolish = @Sendable (String, String) async -> (text: String, outcome: PolishOutcome)
 
     private struct Unit {
         let recognized: String
@@ -120,6 +128,13 @@ public final class DictationPipeline {
 
     /// Unfinished text is polished anyway once it is this long (e.g. a model that writes no punctuation).
     static let maxPendingChars = 150
+    /// A sentence is polished together with the one before it only while both are at most this long (0.8.3), so a run
+    /// of joined fragments cannot grow into a long text polished again and again.
+    static let maxJoinedChars = 300
+    /// This dictation's polished text the model gets as context: at most this long (0.8.3).
+    static let maxContextChars = 600
+    /// A sentence of at most this many words probably goes on with the one before it («…рассказ. И отправлю.»).
+    nonisolated static let maxShortWords = 3
     private static let tailMargin = 48_000  // 3 s kept after the last speech heard after the last piece (was 0.3 s)
     private static let minTail = 4_800  // a rest after the last piece shorter than 0.3 s holds no words
     private static let unheardPiece = 160_000  // 10 s
@@ -127,7 +142,7 @@ public final class DictationPipeline {
 
     private let transcribe: Transcribe
     private let prepare: (String) -> String?
-    private let polish: Polish
+    private let polish: ContextualPolish
     private var segmenter = PauseSegmenter()
     private var fed = 0
     private var buffer: [Float] = []
@@ -137,6 +152,8 @@ public final class DictationPipeline {
     private var pieces = 0
     private var pending = ""
     private var units: [Unit] = []
+    /// The first unit of the context of this dictation (`dictationContext`).
+    private var contextStart = 0
     /// Polished ahead, by the sentence's words (only results that may be pasted: polished or kept by the guard).
     private var ahead: [String: (text: String, outcome: PolishOutcome)] = [:]
     private var aheadQueued: Set<String> = []
@@ -153,10 +170,17 @@ public final class DictationPipeline {
 
     /// `prepare`: the cleanup and the Dictionary (nil = nothing to paste). `polish`: the polish step with its guard and
     /// time limit; returns the text with `.off` / `.notReady` while polish cannot run.
-    public init(transcribe: @escaping Transcribe, prepare: @escaping (String) -> String?, polish: @escaping Polish) {
+    public convenience init(transcribe: @escaping Transcribe, prepare: @escaping (String) -> String?,
+                            polish: @escaping Polish) {
+        self.init(transcribe: transcribe, prepare: prepare, contextualPolish: { text, _ in await polish(text) })
+    }
+
+    /// `contextualPolish` also gets this dictation's text polished before the text (0.8.3).
+    public init(transcribe: @escaping Transcribe, prepare: @escaping (String) -> String?,
+                contextualPolish: @escaping ContextualPolish) {
         self.transcribe = transcribe
         self.prepare = prepare
-        self.polish = polish
+        self.polish = contextualPolish
     }
 
     /// The recorder's next samples (16 kHz mono).
@@ -219,7 +243,6 @@ public final class DictationPipeline {
         await sttChain?.value
         let sttWait = Date().timeIntervalSince(t0)
         var fallback = failed || speechEnd == nil
-        let carried = pending  // unfinished text of the last piece: joined with the rest below
         var tailSeconds = 0.0
         var tailWords = 0
         if !fallback, heardAfterCut || end - lastCut >= Self.minTail {
@@ -242,15 +265,7 @@ public final class DictationPipeline {
         let t1 = Date()
         await polishChain?.value
         let polishWait = Date().timeIntervalSince(t1)
-        // The last sentence polished while recording goes on in the words after it: polished again as a whole.
-        if !fallback, carried.isEmpty, tailWords > 0, let last = units.last, Self.continues(last.recognized, with: pending) {
-            units.removeLast()
-            // Not reused from polish ahead: the sentence and the first one after it go to the model together.
-            for sentence in Self.sentences(last.recognized) + Self.sentences(pending).prefix(1) {
-                aheadQueued.remove(Self.key(sentence))
-            }
-            pending = last.recognized + " " + pending
-        }
+        // A last sentence of the pieces the words after them go on with is polished again with them (`polishNext`).
         flush(all: true)
         await polishChain?.value
         return Result(
@@ -263,12 +278,14 @@ public final class DictationPipeline {
             fallback: fallback, sttWait: sttWait, polishWait: polishWait, tailSeconds: tailSeconds, tailWords: tailWords)
     }
 
-    /// `next` (the words after the last piece) goes on with the sentence `previous`: it is unfinished (polished anyway
-    /// past 150 characters), trailed off (…) or `next` starts in lower case.
+    /// `next` probably goes on with the sentence `previous`: `previous` is unfinished (polished anyway past 150
+    /// characters) or trailed off («...», «…»: tinyasr marks a pause where the speaker goes on so), or `next` starts in
+    /// lower case or its first sentence is short (0.8.3: 3 words or fewer, «…свой рассказ. И отправлю.»).
     nonisolated static func continues(_ previous: String, with next: String) -> Bool {
-        let trimmed = previous.trimmingCharacters(in: .whitespaces)
-        return !endsSentence(trimmed) || trimmed.hasSuffix("...") || trimmed.hasSuffix("…")
+        let first = sentences(next).first ?? next
+        return !endsSentence(previous) || trailsOff(previous)
             || next.first(where: \.isLetter)?.isLowercase == true
+            || PolishGuard.words(first).count <= maxShortWords
     }
 
     // MARK: recognition
@@ -304,7 +321,7 @@ public final class DictationPipeline {
         sttChain = Task { [weak self] in
             await previous?.value
             guard let self, !self.failed, !self.stopped, !Task.isCancelled,
-                  let raw = try? await transcribe(audio), let text = self.prepare(raw),
+                  let raw = try? await transcribe(audio), let text = self.prepare(raw).map(Self.joinPauses),
                   self.pending.isEmpty  // its first sentence would be joined to unfinished text
             else { return }
             // Not the last sentence: it may be unfinished (the recognizer ends any audio with a full stop).
@@ -316,7 +333,7 @@ public final class DictationPipeline {
     private func recognized(_ raw: String, flushNow: Bool = true) {
         guard let text = prepare(raw) else { return }
         recognizedWords += PolishGuard.words(text).map(\.word)
-        pending = pending.isEmpty ? text : pending + " " + text
+        pending = Self.joinPauses(pending.isEmpty ? text : pending + " " + text)
         if flushNow { flush(all: false) }
     }
 
@@ -327,12 +344,15 @@ public final class DictationPipeline {
     private func flush(all: Bool) {
         var sentences = Self.sentences(pending)
         pending = ""
-        if !all, let last = sentences.last, !Self.endsSentence(last) {
+        // A sentence that trailed off («...», 0.8.3) waits too: the speaker probably goes on with it in the next piece.
+        if !all, let last = sentences.last, !Self.endsSentence(last) || Self.trailsOff(last) {
             let unfinished = sentences.removeLast()
             if unfinished.count < Self.maxPendingChars { pending = unfinished } else { sentences.append(unfinished) }
         }
         guard all else {
             for sentence in sentences { polishInOrder(sentence) }
+            // Polished ahead, so a stop right after the pause pastes it without polishing it then.
+            if Self.trailsOff(pending) { polishAhead(pending) }
             return
         }
         var group: [String] = []
@@ -350,28 +370,65 @@ public final class DictationPipeline {
 
     private func polishInOrder(_ sentence: String) {
         let previous = polishChain
-        let polish = polish
-        let key = Self.key(sentence)
         polishChain = Task { [weak self] in
             await previous?.value
             guard let self else { return }
-            if let ready = self.ahead[key] {
-                self.units.append(Unit(recognized: sentence, text: ready.text, outcome: ready.outcome, beforeStop: true))
-            } else {
-                let result = await polish(sentence)
-                self.units.append(Unit(recognized: sentence, text: result.text.trimmingCharacters(in: .whitespacesAndNewlines),
-                                       outcome: result.outcome, beforeStop: !self.stopped))
-            }
+            await self.polishNext(sentence)
             if !self.stopped { self.progress() }
         }
     }
+
+    /// Polishes `sentence` (one or several sentences) after the units so far, with them as context. When it probably
+    /// goes on with the last unit (`continues`, 0.8.3), both go to the model as one unit and the result replaces the
+    /// last one; a joined answer the guard rejects leaves the last unit as it was and polishes `sentence` alone.
+    private func polishNext(_ sentence: String) async {
+        if let last = units.last, last.recognized.count + 1 + sentence.count <= Self.maxJoinedChars,
+           Self.continues(last.recognized, with: sentence) {
+            let joined = last.recognized + " " + sentence
+            let result = await polish(joined, dictationContext(upTo: units.count - 1))
+            if result.outcome != .rejected || last.outcome != .polished {
+                units[units.count - 1] = Unit(recognized: joined, text: Self.trimmed(result.text), outcome: result.outcome,
+                                              beforeStop: !stopped)
+                return
+            }
+        }
+        if let ready = ahead[Self.key(sentence)] {
+            units.append(Unit(recognized: sentence, text: ready.text, outcome: ready.outcome, beforeStop: true))
+            return
+        }
+        let result = await polish(sentence, dictationContext(upTo: units.count))
+        units.append(Unit(recognized: sentence, text: Self.trimmed(result.text), outcome: result.outcome, beforeStop: !stopped))
+    }
+
+    /// This dictation's polished text before unit `end`, which the model gets as context (0.8.3): at most 600
+    /// characters. It grows only at its end, so the model's cache keeps it and evaluates only the new text; once it is
+    /// longer it starts later, at the newest units that fit in half (one re-evaluation per ~300 characters dictated,
+    /// not one per sentence). A unit longer than that alone gives its last sentences.
+    private func dictationContext(upTo end: Int) -> String {
+        contextStart = min(contextStart, end)
+        func length(from start: Int) -> Int { units[start..<end].reduce(-1) { $0 + 1 + $1.text.count } }
+        if length(from: contextStart) > Self.maxContextChars {
+            var start = end
+            while start > contextStart, length(from: start - 1) <= Self.maxContextChars / 2 { start -= 1 }
+            contextStart = start
+        }
+        guard contextStart < end else {
+            return end > 0 ? PolishContext.sentenceTail(of: units[end - 1].text, fitting: Self.maxContextChars / 2) : ""
+        }
+        return units[contextStart..<end].map(\.text).joined(separator: " ")
+    }
+
+    /// The context the next sentence of this dictation gets; live passes polish with it too, so they share the
+    /// model's cache with the pipeline's passes.
+    public func dictationContext() -> String { dictationContext(upTo: units.count) }
+
+    private static func trimmed(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     private func polishAhead(_ sentence: String) {
         let key = Self.key(sentence)
         guard ahead[key] == nil, !aheadQueued.contains(key) else { return }
         aheadQueued.insert(key)
         let previous = polishChain
-        let polish = polish
         polishChain = Task { [weak self] in
             await previous?.value
             guard let self else { return }
@@ -380,7 +437,7 @@ public final class DictationPipeline {
                 self.aheadQueued.remove(key)
                 return
             }
-            let result = await polish(sentence)
+            let result = await self.polish(sentence, self.dictationContext())
             if result.outcome == .polished || result.outcome == .rejected {
                 self.ahead[key] = (result.text.trimmingCharacters(in: .whitespacesAndNewlines), result.outcome)
             }
@@ -401,7 +458,32 @@ public final class DictationPipeline {
         return ".?!…".contains(last)
     }
 
-    /// Splits after . ? ! … (and a closing quote or bracket after them) followed by a space.
+    /// The recognizer marks a pause the speaker went on after with «...» and starts the words after it with a capital
+    /// letter (tinyasr: every piece of a pass is a new sentence for it): «Добавил даже себе... Новый шорткат» (0.8.3).
+    /// Both go, so the sentence reads and is polished as one: «Добавил даже себе новый шорткат». A one-letter word
+    /// («I», «Я») or an abbreviation («API») keeps its capital and the mark (the model decides there), and so do words
+    /// in lower case after it.
+    nonisolated static func joinPauses(_ text: String) -> String {
+        guard text.contains("...") || text.contains("…"),
+              let regex = try? NSRegularExpression(pattern: #"(?<=[\p{L}\p{N}])(?:\.\.\.|…)\s+(\p{Lu})(?=\p{Ll})"#)
+        else { return text }
+        var result = text
+        for match in regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed() {
+            guard let whole = Range(match.range, in: result), let letter = Range(match.range(at: 1), in: result) else { continue }
+            result.replaceSubrange(whole, with: " " + result[letter].lowercased())
+        }
+        return result
+    }
+
+    /// Ends in «...» or «…» (a closing quote or bracket aside): tinyasr marks so a pause the speaker goes on after.
+    nonisolated static func trailsOff(_ text: String) -> Bool {
+        var trimmed = text.trimmingCharacters(in: .whitespaces)
+        while let last = trimmed.last, "»\")”".contains(last) { trimmed.removeLast() }
+        return trimmed.hasSuffix("...") || trimmed.hasSuffix("…")
+    }
+
+    /// Splits after . ? ! (and a closing quote or bracket after them) followed by a space. Not after «...» or «…»
+    /// (0.8.3): inside a text that is a pause, not the end of a sentence; it still ends the text's last sentence.
     nonisolated static func sentences(_ text: String) -> [String] {
         var result: [String] = []
         var current = ""
@@ -409,7 +491,7 @@ public final class DictationPipeline {
         for (i, c) in chars.enumerated() {
             current.append(c)
             let next = i + 1 < chars.count ? chars[i + 1] : " "
-            if next.isWhitespace, endsSentence(current) {
+            if next.isWhitespace, endsSentence(current), !trailsOff(current) {
                 result.append(current.trimmingCharacters(in: .whitespaces))
                 current = ""
             }
