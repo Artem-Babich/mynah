@@ -24,7 +24,8 @@
     <true/>
     <key>NSHighResolutionCapable</key>
     <true/>
-    <!-- Sparkle self-update (R54, R55): checks at launch and every hour (the minimum), always asks before installing. -->
+    <!-- Sparkle self-update (R54, R55): checks at launch and every hour (the minimum); asks before installing unless
+         «Install updates automatically» is on in Settings (0.8.4, the app sets automaticallyDownloadsUpdates). -->
     <key>SUFeedURL</key>
     <string>https://github.com/Artem-Babich/mynah/releases/latest/download/appcast.xml</string>
     <key>SUPublicEDKey</key>
@@ -34,7 +35,7 @@
     <key>SUScheduledCheckInterval</key>
     <integer>3600</integer>
     <key>SUAllowsAutomaticUpdates</key>
-    <false/>
+    <true/>
     <key>NSMicrophoneUsageDescription</key>
     <string>Mynah records your voice while the shortcut is active and transcribes it on this Mac.</string>
 </dict>

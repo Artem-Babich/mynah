@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // User story: once installed, Mynah keeps itself up to date. At launch and then every hour (0.8.0; was: once a day) it looks for a new
-// version on its own, and when there is one it asks me before installing (Sparkle's standard
-// window) — it never installs silently. I can also check right away from the menu-bar menu.
+// version on its own, and when there is one it asks me before installing — unless I turned on
+// «Install updates automatically» in Settings (0.8.4; was: never installs silently). I can also
+// check right away from the menu-bar menu.
 // The feed lives on the latest GitHub Release, and every update is signed, so Mynah only
 // installs builds made by its author. Homebrew knows the app updates itself and leaves it alone.
 // These specs pin the shipped configuration: Info.plist (read by Sparkle), the appcast template
@@ -33,10 +34,10 @@ struct UpdatesTests {
         #expect(info["SUScheduledCheckInterval"] as? Int == 3_600)
     }
 
-    @Test("an update is never installed without asking: silent automatic installs are not offered")
-    func alwaysAsks() throws {
+    @Test("automatic installs can be turned on in Settings (0.8.4), but a fresh install asks before installing")
+    func asksUnlessTurnedOn() throws {
         let info = try infoPlist()
-        #expect(info["SUAllowsAutomaticUpdates"] as? Bool == false)
+        #expect(info["SUAllowsAutomaticUpdates"] as? Bool == true)
         #expect(info["SUAutomaticallyUpdate"] as? Bool != true)
     }
 
