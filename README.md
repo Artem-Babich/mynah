@@ -9,7 +9,8 @@ Speech models, picked in Settings → General:
 **Text polish** (always on, Apple Silicon only; its model and instruction are in Settings → General): right before pasting, a local
 language model adds punctuation and capitals, removes fillers (um, uh, э, ну) and repeated words and fixes words the
 recognizer misheard, from context — by default without rephrasing, never translating, in the language and alphabet you spoke. Each sentence is polished with what you
-already dictated, and a phrase you paused in the middle of («...») comes out as one sentence. While
+already dictated, and a phrase you paused in the middle of («...») comes out as one sentence. Words the recognizer was
+unsure of are pointed out to the model, so it checks them first («созван» → «созвон»). While
 you speak, the live bar shows the text polished as it streams (a ✨ indicator shows a polish pass running). Settings → General → **Polish instruction** lets you rewrite
 the instruction the model follows (**Copy setup prompt** gives you a prompt for ChatGPT or Claude that writes one with you);
 your own instruction may also change the style (rephrase in your style). It runs on this Mac via [llama.cpp](https://github.com/ggml-org/llama.cpp);
@@ -74,6 +75,7 @@ swift build --disable-sandbox -c release --product mynah-cli
 .build/release/mynah-cli polish "ну э я думаю что мы мы можем"        # text polish of each line, with timings
 .build/release/mynah-cli polish --eval scripts/polish-eval.tsv     # polish quality: fixed / false edits / rejected
 .build/release/mynah-cli polish --instruction "Write formally." --allow-style "скинь мне файл"   # own instruction + style changes
+.build/release/mynah-cli --model tinyasr-en-ru-uk words some.wav       # every word with the recognizer's confidence
 ```
 Requirements: `docs/requirements.md`. Log: `~/Library/Logs/Mynah/Mynah.log`.
 
