@@ -6,6 +6,8 @@
 // speech after the last pause is left to recognize and polish; the silence at the end is cut off first, so a
 // long pause costs nothing. If recognizing a piece fails, the whole recording is recognized in one pass, as
 // before. While the polish model is not ready, the recognized text is pasted.
+// 0.8.1: the speech after the last piece is always recognized at stop (quiet last words are not lost); only the
+// silence after speech the pause detector heard there is cut off. A long silence costs little to recognize.
 
 import Accelerate
 import Foundation
@@ -283,7 +285,7 @@ struct DictationPipelineTests {
         #expect(result.text == "P(Alpha one.) P(Beta two. Gamma three. Delta.)")
     }
 
-    @Test("when nothing was said after the last piece, nothing is recognized at stop (no one-pass fallback)")
+    @Test("when nothing was said after the last piece, the rest is recognized once at stop and adds nothing (no one-pass fallback)")
     func nothingAfterLongPiece() async throws {
         let recognizer = FakeRecognizer(["Long sentence."], minSamples: rate)
         let p = pipeline(recognizer, FakePolisher())
@@ -293,7 +295,7 @@ struct DictationPipelineTests {
         let callsBeforeStop = await recognizer.calls.count
         let result = try await p.finish(audio)
         #expect(!result.fallback)
-        #expect(await recognizer.calls.count == callsBeforeStop)
+        #expect(await recognizer.calls.count == callsBeforeStop + 1)
         #expect(result.text == "P(Long sentence.)")
     }
 
@@ -308,7 +310,7 @@ struct DictationPipelineTests {
         #expect(result.text == "P(First one.) P(Two.)")
     }
 
-    @Test("the silence at the end is not sent to recognition")
+    @Test("a long silence at the end after the last piece is recognized once and adds nothing")
     func trailingSilenceTrimmed() async throws {
         let recognizer = FakeRecognizer(["Hello", "there."])
         let p = pipeline(recognizer, FakePolisher())
@@ -316,12 +318,12 @@ struct DictationPipelineTests {
         let long = audio + silence(20)
         await feed(p, long)
         let result = try await p.finish(long)
-        let sent = await recognizer.calls
-        #expect(sent.allSatisfy { $0 < audio.count + rate / 2 })  // never more than 0.5 s of the 20 s pause
+        #expect(!result.fallback)
+        #expect(result.tailWords == 0)
         #expect(result.text == "P(Hello there.)")
     }
 
-    @Test("after a long pause at the end nothing is left to recognize or polish at stop")
+    @Test("after a long pause at the end nothing is left to polish at stop; the pause is recognized once and adds nothing")
     func longPauseNothingLeft() async throws {
         let recognizer = FakeRecognizer(["All of it."])
         let polisher = FakePolisher()
@@ -331,7 +333,7 @@ struct DictationPipelineTests {
         let calls = await recognizer.calls.count
         #expect(await polisher.inputs == ["All of it."])
         let result = try await p.finish(audio)
-        #expect(await recognizer.calls.count == calls)
+        #expect(await recognizer.calls.count == calls + 1)
         #expect(await polisher.inputs.count == 1)
         #expect(result.text == "P(All of it.)")
         #expect(result.newChars == 0)
@@ -370,6 +372,105 @@ struct DictationPipelineTests {
         let result = try await p.finish(audio)
         #expect(result.text == "First. Second.")
         #expect(result.outcome == .off)
+    }
+
+    // User story (0.8.1): I finish a long dictation with a few quiet words, more quietly than the pause detector
+    // hears, and press ⌥W right after them. Those last words are pasted too: the speech after the last piece is
+    // always recognized at stop, whatever the pause detector heard; on real silence the recognizer returns nothing.
+
+    /// A recognizer that hears quieter speech than the pause detector (Parakeet and tinyasr normalize the audio):
+    /// `quiet(_:word:)` is speech to it, `silence(_:)` is not.
+    private func sensitivePipeline(_ recognizer: FakeRecognizer, _ polisher: FakePolisher) -> DictationPipeline {
+        DictationPipeline(
+            transcribe: { samples in try await recognizer.transcribe(vDSP.multiply(Float(40), samples)) },
+            prepare: { TranscriptCleaner.clean($0) },
+            polish: { await polisher.polish($0) })
+    }
+
+    /// Speech below the pause detector's threshold (RMS 0.0014 against ~0.0018 over this noise floor).
+    private func quiet(_ seconds: Double, word: Int) -> [Float] {
+        tone(seconds, step: 0.05 * Float(word + 1), amplitude: 0.002)
+    }
+
+    @Test("quiet last words after the last piece, too quiet for the pause detector, are recognized at stop")
+    func quietTailRecognized() async throws {
+        let recognizer = FakeRecognizer(["First one.", "Tail words."])
+        let polisher = FakePolisher()
+        let p = sensitivePipeline(recognizer, polisher)
+        let audio = speech(2, word: 0) + silence(1) + quiet(1.2, word: 1) + silence(0.3)
+        await feed(p, audio)
+        #expect(await polisher.inputs == ["First one."])  // the piece before the pause was closed while recording
+        let result = try await p.finish(audio)
+        #expect(!result.fallback)
+        #expect(result.text == "P(First one.) P(Tail words.)")
+        #expect(result.tailWords == 2)
+        #expect(result.tailSeconds > 1.9 && result.tailSeconds < 2.3)  // the rest after the piece (cut 0.3 s into the pause)
+    }
+
+    @Test("a sentence the last piece left unfinished is polished together with the quiet words after it")
+    func quietTailFinishesPendingSentence() async throws {
+        let recognizer = FakeRecognizer(["I think that", "we can ship it."])
+        let polisher = FakePolisher()
+        let p = sensitivePipeline(recognizer, polisher)
+        let audio = speech(2, word: 0) + silence(1) + quiet(1.2, word: 1) + silence(0.3)
+        await feed(p, audio)
+        let result = try await p.finish(audio)
+        #expect(await polisher.inputs == ["I think that we can ship it."])
+        #expect(result.text == "P(I think that we can ship it.)")
+    }
+
+    @Test("a last sentence that trailed off (…) is polished again as a whole with the words after it")
+    func trailedOffSentencePolishedAgainWithTail() async throws {
+        let recognizer = FakeRecognizer(["So he stands...", "Right by the window."])
+        let polisher = FakePolisher()
+        let p = sensitivePipeline(recognizer, polisher)
+        let audio = speech(2, word: 0) + silence(1) + quiet(1.2, word: 1) + silence(0.3)
+        await feed(p, audio)
+        #expect(await polisher.inputs == ["So he stands..."])  // polished while recording: it looked finished
+        let result = try await p.finish(audio)
+        #expect(await polisher.inputs.last == "So he stands... Right by the window.")
+        #expect(result.text == "P(So he stands... Right by the window.)")
+        #expect(result.recognized == "So he stands... Right by the window.")
+        #expect(result.reusedChars == 0)
+    }
+
+    @Test("a last sentence the words after it continue (they start in lower case) is polished again as a whole")
+    func lowercaseTailContinuesSentence() async throws {
+        let recognizer = FakeRecognizer(["He stands.", "by the window."])
+        let polisher = FakePolisher()
+        let p = sensitivePipeline(recognizer, polisher)
+        let audio = speech(2, word: 0) + silence(1) + quiet(1.2, word: 1) + silence(0.3)
+        await feed(p, audio)
+        let result = try await p.finish(audio)
+        #expect(result.text == "P(He stands. by the window.)")
+    }
+
+    @Test("10 s after the last piece in which the pause detector heard nothing are recognized while recording, so the stop recognizes at most 10 s")
+    func longUnheardStretchRecognizedWhileRecording() async throws {
+        let recognizer = FakeRecognizer(["First one.", "Quiet words."])
+        let polisher = FakePolisher()
+        let p = sensitivePipeline(recognizer, polisher)
+        let audio = speech(2, word: 0) + silence(1) + quiet(1.2, word: 1) + silence(30)
+        await feed(p, audio)
+        #expect(await polisher.inputs == ["First one.", "Quiet words."])  // the quiet words, while recording
+        let result = try await p.finish(audio)
+        #expect(result.text == "P(First one.) P(Quiet words.)")
+        #expect(result.tailSeconds > 0 && result.tailSeconds <= 10)
+        #expect(result.tailWords == 0)
+    }
+
+    @Test("silence after speech heard after the last piece is cut 0.6 s after that speech, not sooner")
+    func silenceCutWithMargin() async throws {
+        let recognizer = FakeRecognizer(["First one.", "Two."])
+        let p = pipeline(recognizer, FakePolisher())
+        // The last words (0.8 s) are too short to close a piece; the cut of the first piece is 0.3 s into the pause.
+        let audio = speech(2, word: 0) + silence(1) + speech(0.8, word: 1) + silence(5)
+        await feed(p, audio)
+        let result = try await p.finish(audio)
+        #expect(result.text == "P(First one.) P(Two.)")
+        #expect(result.tailSeconds > 2.05 && result.tailSeconds < 2.2)  // 2.3 s → 3.8 s speech end + 0.6 s
+        #expect(result.trimmed > 4.35 && result.trimmed < 4.5)
+        #expect(await recognizer.calls.last == Int(result.tailSeconds * Double(rate)))
     }
 
     @Test("the live bar gets the text recognized and polished so far after each piece")

@@ -512,8 +512,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // guard keeps them); while the model is not ready the recognized text is pasted.
         Log.info(String(
             format: "stop→text %.2fs for %.1fs audio, %d chars: silence cut %.1fs, recognition after stop %.2fs "
-                + "(%d pieces while recording%@), polish %@ after stop %.2fs: reused %d chars, new %d chars, live passes %d, %@",
+                + "(tail %.1fs, %d words; %d pieces while recording%@), polish %@ after stop %.2fs: reused %d chars, new %d chars, "
+                + "live passes %d, %@",
             Date().timeIntervalSince(stoppedAt), duration, result.text.count, result.trimmed, result.sttSeconds,
+            result.tailSeconds, result.tailWords,
             result.piecesBeforeStop, result.fallback ? ", one-pass fallback" : "", result.outcome.rawValue, result.polishSeconds,
             result.reusedChars, result.newChars, livePolishPasses, context.logDescription))
         overlay.hide()
