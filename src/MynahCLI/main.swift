@@ -17,6 +17,8 @@ import MynahEngine
 //   --no-context (polish --eval): ignore the eval file's context column; MYNAH_CONTEXT_COLD=1 (dictate): not evaluated ahead;
 //   MYNAH_CONTEXT_RACE=1 (dictate): evaluated while the file plays, as in the app (dropped at stop if not done; =wait: waited for)
 // <id>: parakeet-tdt-0.6b-v3 | tinyasr-en-ru-uk | tinyasr-bg-sr-hr-bs-sl-mk (tinyasr files: same folder as the app)
+// MYNAH_LANGS=ru,en (tinyasr): primary language, then the second one (R61), as Settings sets them; unset: all of the
+//   model's languages at once, the library picking per piece (how 0.8.1 recognized with every language checked)
 
 let usage = "usage: mynah-cli [--model <\(SpeechModel.allCases.map(\.rawValue).joined(separator: "|"))>] "
     + "download | transcribe <audio-file> | live <audio-file> | polish [text] | polish --eval <tsv>"
@@ -97,6 +99,7 @@ if command == "polish" {
     exit(0)
 }
 let engine = SpeechEngines.make(model, support: support)
+if let langs = ProcessInfo.processInfo.environment["MYNAH_LANGS"] { engine.setLanguages(langs.split(separator: ",").map(String.init)) }
 do {
     let t0 = Date()
     try await engine.load { p in

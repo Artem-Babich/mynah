@@ -106,6 +106,29 @@ enum Snapshots {
             }
         }
 
+        // R61 (0.8.2): «Recognition languages» with tinyasr en-ru-uk: primary Russian and second English (the owner's
+        // settings after the migration), and with no second language; at the usual and the narrowest width.
+        let languageCases: [(String, CGFloat, String?)] = [
+            ("settings-5n-general-languages", 620, "en"),
+            ("settings-5o-general-narrow-languages", 520, "en"),
+            ("settings-5p-general-languages-no-second", 620, nil),
+            ("settings-5q-general-narrow-languages-no-second", 520, nil),
+        ]
+        for (name, width, second) in languageCases {
+            for lang in AppLanguage.allCases {
+                let settings = settingsModel(lang)
+                settings.polishState = .ready
+                settings.speechModelStatus = .ready
+                settings.settings.speechModel = .tinyasrEnRuUk
+                settings.settings.setPrimaryLanguage("ru", for: .tinyasrEnRuUk)
+                settings.settings.setSecondaryLanguage(second, for: .tinyasrEnRuUk)
+                write(SettingsPageView(page: .general, settings: settings, history: history)
+                        .environment(\.locale, lang.locale),
+                      size: CGSize(width: width, height: 1100),
+                      to: dir.appendingPathComponent("\(name)-\(lang.rawValue).png"))
+            }
+        }
+
         // The whole Settings window with its sidebar (0.7.9: Home, General, Shortcuts, Sound, Vocabulary), at its default
         // size (820×600) and its minimum (720×480), on General with the longest model name chosen.
         for (name, size) in [("settings-0-window", CGSize(width: 820, height: 600)),

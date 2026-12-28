@@ -11,7 +11,7 @@ final class TinyModels: @unchecked Sendable {
     deinit { tinyasr_free(pointer) }
 }
 
-/// The checked recognition languages (R57); set from the main actor, read when a pass or live session starts.
+/// The recognition languages, primary first (R57, R61); set from the main actor, read when a pass or live session starts.
 final class LanguageChoice: @unchecked Sendable {
     private let lock = NSLock()
     private var codes: [String] = []
@@ -35,7 +35,7 @@ public actor TinyASREngine: SpeechEngine {
 
     public var isReady: Bool { models != nil }
 
-    /// Applies to the next pass and live session; [] = all of the model's languages.
+    /// Applies to the next pass and live session: the primary language, then the second one; [] = all of the model's.
     public nonisolated func setLanguages(_ codes: [String]) { languages.value = codes }
 
     public func load(progress: (@Sendable (Double) -> Void)?) async throws {
@@ -72,10 +72,19 @@ public actor TinyASREngine: SpeechEngine {
         models = TinyModels(pointer)
     }
 
-    /// Full-context second pass (beam 4, the library default) over the whole recording.
+    /// Full-context second pass (beam 4, the library default) over the audio (a piece of the dictation, or all of it):
+    /// in the primary language, in the second one only when the primary heard (almost) no words (R61).
     public func transcribe(samples: [Float]) async throws -> String {
         guard let models else { throw EngineError.notLoaded }
-        let langs = TinyASRLanguages.arguments(languages.value).langs
+        let codes = languages.value
+        guard let primary = codes.first else { return Self.pass(models, samples, nil) }
+        return try await PrimaryLanguage.recognize(
+            seconds: Double(samples.count) / SpeechEngines.sampleRate, primary: primary, secondary: codes.dropFirst().first
+        ) { Self.pass(models, samples, $0) }
+    }
+
+    /// One full-context pass; `langs` as tinyasr takes it (nil: all of the model's languages).
+    private static func pass(_ models: TinyModels, _ samples: [Float], _ langs: String?) -> String {
         let file = samples.withUnsafeBufferPointer { pcm in
             withOptionalCString(langs) { tinyasr_file_new(models.pointer, pcm.baseAddress, pcm.count, $0, 0) }
         }
@@ -107,7 +116,8 @@ public actor TinyASREngine: SpeechEngine {
     }
 }
 
-/// tinyasr streaming for the live bar (greedy). All library calls run on one serial queue.
+/// tinyasr streaming for the live bar (greedy), in the primary language only (R61). All library calls run on one
+/// serial queue.
 final class TinyLiveSession: LivePreview, @unchecked Sendable {
     private let queue = DispatchQueue(label: "mynah.tinyasr.live", qos: .userInitiated)
     private let models: TinyModels
@@ -118,7 +128,7 @@ final class TinyLiveSession: LivePreview, @unchecked Sendable {
     init(models: TinyModels, languages: [String], onText: @escaping @Sendable (String) -> Void) {
         self.models = models
         self.onText = onText
-        let args = TinyASRLanguages.arguments(languages)
+        let args = TinyASRLanguages.liveArguments(languages)
         session = withOptionalCString(args.langs) { langs in
             withOptionalCString(args.startLang) { start in tinyasr_session_new(models.pointer, langs, start, nil, 0, 0) }
         }
