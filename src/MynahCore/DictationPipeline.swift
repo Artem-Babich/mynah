@@ -78,7 +78,7 @@ public struct PauseSegmenter: Sendable {
 /// - at a short pause the open piece is recognized ahead and its sentences but the last one are polished ahead, so
 ///   when the same sentence comes out of the piece's own recognition, its polished text is ready;
 /// - at stop only the rest after the last piece is recognized, always (0.8.1: quiet last words the pause detector did
-///   not hear are not lost); silence after speech it heard there is cut off, 0.6 s after that speech. A last sentence
+///   not hear are not lost); silence after speech it heard there is cut off, 3 s after that speech. A last sentence
 ///   the rest goes on with is polished again together with the rest.
 /// If a piece fails to be recognized, `finish` recognizes the whole recording in one pass, as before 0.7.4.
 @MainActor
@@ -120,7 +120,7 @@ public final class DictationPipeline {
 
     /// Unfinished text is polished anyway once it is this long (e.g. a model that writes no punctuation).
     static let maxPendingChars = 150
-    private static let tailMargin = 9_600  // 0.6 s kept after the last speech heard after the last piece (0.8.1: 0.3 s)
+    private static let tailMargin = 48_000  // 3 s kept after the last speech heard after the last piece (was 0.3 s)
     private static let minTail = 4_800  // a rest after the last piece shorter than 0.3 s holds no words
     private static let unheardPiece = 160_000  // 10 s
     private static let lookAheadSpacing = 24_000  // at most one look-ahead per 1.5 s of audio
@@ -211,7 +211,7 @@ public final class DictationPipeline {
         stopped = true
         let speechEnd = segmenter.speechEnd
         // The pause detector may not hear quiet last words (0.8.1), so the rest after the last piece is recognized
-        // whatever it heard: only the silence after speech it heard there is cut, with a margin.
+        // whatever it heard: only the silence after speech it heard there is cut, 3 s after it (quiet words may follow).
         let heardAfterCut = speechEnd.map { $0 > lastCut } ?? false
         let end = heardAfterCut ? min(all.count, (speechEnd ?? 0) + Self.tailMargin) : all.count
         let trimmed = Double(all.count - end) / 16_000

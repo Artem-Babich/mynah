@@ -7,7 +7,7 @@
 // long pause costs nothing. If recognizing a piece fails, the whole recording is recognized in one pass, as
 // before. While the polish model is not ready, the recognized text is pasted.
 // 0.8.1: the speech after the last piece is always recognized at stop (quiet last words are not lost); only the
-// silence after speech the pause detector heard there is cut off. A long silence costs little to recognize.
+// silence 3 s after speech the pause detector heard there is cut off. A long silence costs little to recognize.
 
 import Accelerate
 import Foundation
@@ -470,7 +470,7 @@ struct DictationPipelineTests {
         let recognizer = FakeRecognizer(["First one.", "Quiet words."])
         let polisher = FakePolisher()
         let p = sensitivePipeline(recognizer, polisher)
-        let audio = speech(2, word: 0) + silence(1) + quiet(1.2, word: 1) + silence(30)
+        let audio = speech(2, word: 0) + silence(1) + quiet(1.2, word: 1) + silence(10.5)  // a 10 s piece, then 1.5 s
         await feed(p, audio)
         #expect(await polisher.inputs == ["First one.", "Quiet words."])  // the quiet words, while recording
         let result = try await p.finish(audio)
@@ -479,7 +479,7 @@ struct DictationPipelineTests {
         #expect(result.tailWords == 0)
     }
 
-    @Test("silence after speech heard after the last piece is cut 0.6 s after that speech, not sooner")
+    @Test("silence after speech heard after the last piece is cut 3 s after that speech, not sooner (quiet words may follow it)")
     func silenceCutWithMargin() async throws {
         let recognizer = FakeRecognizer(["First one.", "Two."])
         let p = pipeline(recognizer, FakePolisher())
@@ -488,8 +488,8 @@ struct DictationPipelineTests {
         await feed(p, audio)
         let result = try await p.finish(audio)
         #expect(result.text == "P(First one.) P(Two.)")
-        #expect(result.tailSeconds > 2.05 && result.tailSeconds < 2.2)  // 2.3 s → 3.8 s speech end + 0.6 s
-        #expect(result.trimmed > 4.35 && result.trimmed < 4.5)
+        #expect(result.tailSeconds > 4.45 && result.tailSeconds < 4.6)  // 2.3 s → 3.8 s speech end + 3 s
+        #expect(result.trimmed > 1.95 && result.trimmed < 2.1)
         #expect(await recognizer.calls.last == Int(result.tailSeconds * Double(rate)))
     }
 

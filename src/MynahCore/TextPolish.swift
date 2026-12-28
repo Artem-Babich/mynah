@@ -221,10 +221,15 @@ public enum PolishGuard {
         func found(_ word: String, in others: [String]) -> Bool {
             others.contains { fold($0) == fold(word) || soundsAlike($0, word) || soundsAlikeAcrossAlphabets($0, word) }
         }
+        let heardFolded = Set(heard.map(fold))
         for (own, other) in [(Script.cyrillic, Script.latin), (.latin, .cyrillic)] {
+            // Cheap first (this runs on every live pass): no new word in the other alphabet, no translation.
+            let candidates = said.filter { script($0) == other && !heardFolded.contains(fold($0)) }
+            guard !candidates.isEmpty else { continue }
             let ownWords = heard.filter { script($0) == own && !fillers.contains($0) }
             guard !ownWords.isEmpty else { continue }
-            let added = said.filter { script($0) == other && !found($0, in: heard) }.count
+            let added = candidates.filter { !found($0, in: heard) }.count
+            guard added >= 1 else { continue }
             let lost = ownWords.filter { !found($0, in: said) }.count
             // Two new words, or one that replaced half of what was said in that alphabet («Спасибо.» → "Thanks.").
             if added >= 1, lost >= 1, added >= 2 || 2 * lost >= ownWords.count { return true }
