@@ -697,7 +697,7 @@ struct RollingPolishTests {
         _ = try await p.finish(audio)
         let contexts = await polisher.calls.map(\.dictation)
         #expect(contexts.count == 12)
-        #expect(contexts.allSatisfy { $0.count <= 600 })
+        #expect(contexts.dropLast().allSatisfy { $0.count <= 600 })  // the stop's call may go past it, see below
         #expect(contexts.last?.isEmpty == false)
         // Only a jump (dropping at least half) may change the start; otherwise the next context extends the previous one.
         var jumps = 0
@@ -706,6 +706,25 @@ struct RollingPolishTests {
             #expect(b.count <= 300 + 100)
         }
         #expect(jumps >= 1 && jumps <= 3)
+    }
+
+    /// Live case (s60): the context jumped right at stop (505 → 272 characters), so the model read the whole context
+    /// again while I waited for the paste. After stop the context only grows (up to 900 characters): the cache keeps it.
+    @Test("after stop the context of this dictation does not jump: it extends the previous one, at most 900 characters")
+    func contextDoesNotJumpAtStop() async throws {
+        let sentences = (0..<9).map { "Sentence number \($0) is a long one with many words in it, to fill the window up." }
+        let recognizer = FakeRecognizer(sentences)
+        let polisher = ContextPolisher()
+        let p = pipeline(recognizer, polisher)
+        let audio = pieces(8) + speech(1.5, word: 8)  // the 9th sentence is the rest recognized at stop
+        await feed(p, audio)
+        _ = try await p.finish(audio)
+        let contexts = await polisher.calls.map(\.dictation)
+        try #require(contexts.count == 9)
+        #expect(contexts[7].count <= 600)
+        #expect(contexts[8].count > 600)  // while recording this one would have jumped
+        #expect(contexts[8].hasPrefix(contexts[7]))
+        #expect(contexts[8].count <= 900)
     }
 
     @Test("a fragment after a long unit that trailed off is joined to it without the pause mark and the capital letter")

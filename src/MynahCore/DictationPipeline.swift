@@ -447,11 +447,12 @@ public final class DictationPipeline {
     /// This dictation's polished text before unit `end`, which the model gets as context (0.8.3): at most 600
     /// characters. It grows only at its end, so the model's cache keeps it and evaluates only the new text; once it is
     /// longer it starts later, at the newest units that fit in half (one re-evaluation per ~300 characters dictated,
-    /// not one per sentence). A unit longer than that alone gives its last sentences.
+    /// not one per sentence). A unit longer than that alone gives its last sentences. After stop it only grows.
     private func dictationContext(upTo end: Int) -> String {
         contextStart = min(contextStart, end)
         func length(from start: Int) -> Int { units[start..<end].reduce(-1) { $0 + 1 + $1.text.count } }
-        if length(from: contextStart) > Self.maxContextChars {
+        // After stop it does not jump (up to 900): the paste would wait for the model to read it all again.
+        if length(from: contextStart) > Self.maxContextChars + (stopped ? Self.maxJoinedChars : 0) {
             var start = end
             while start > contextStart, length(from: start - 1) <= Self.maxContextChars / 2 { start -= 1 }
             contextStart = start
