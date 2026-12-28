@@ -106,6 +106,31 @@ enum Snapshots {
             }
         }
 
+        // The whole Settings window with its sidebar (0.7.9: Home, General, Shortcuts, Sound, Vocabulary), at its default
+        // size (820×600) and its minimum (720×480), on General with the longest model name chosen.
+        for (name, size) in [("settings-0-window", CGSize(width: 820, height: 600)),
+                             ("settings-0b-window-narrow", CGSize(width: 720, height: 480))] {
+            for lang in AppLanguage.allCases {
+                let settings = settingsModel(lang)
+                settings.polishState = .ready
+                settings.settings.speechModel = .tinyasrBgSrHrBsSlMk
+                settings.page = .general
+                write(SettingsView(settings: settings, history: history), size: size,
+                      to: dir.appendingPathComponent("\(name)-\(lang.rawValue).png"))
+            }
+        }
+
+        // Welcome with the longest model name chosen: the list shows it whole.
+        for lang in AppLanguage.allCases {
+            let settings = settingsModel(lang)
+            settings.polishState = .ready
+            settings.settings.speechModel = .tinyasrBgSrHrBsSlMk
+            let model = WelcomeModel()
+            (model.microphone, model.accessibility, model.model) = (.granted, true, .ready)
+            write(WelcomeView(model: model, settings: settings, onOpenSettings: {}, onFinish: {}),
+                  size: CGSize(width: 600, height: 780), to: dir.appendingPathComponent("welcome-9-long-model-\(lang.rawValue).png"))
+        }
+
         // The menu-bar menu: the same items the app shows (StatusMenu), drawn like an NSMenu.
         let menus: [(String, Bool, Bool, Bool)] = [
             ("menu-1-ready", true, true, false),
@@ -197,10 +222,30 @@ enum Snapshots {
         window.contentView = hosting
         hosting.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+        flattenVibrancy(hosting)
         guard let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) else { return }
         hosting.cacheDisplay(in: hosting.bounds, to: rep)
         try? rep.representation(using: .png, properties: [:])?.write(to: url)
         print(url.path)
+    }
+
+    /// Offscreen, the vibrant material of the sidebar's selected row caches as a black block. Drawn instead as the
+    /// plain grey a selected row has when the window is not in front.
+    private static func flattenVibrancy(_ view: NSView) {
+        if let row = view as? NSTableRowView {
+            row.isEmphasized = false
+            for effect in row.subviews.compactMap({ $0 as? NSVisualEffectView }) where !effect.isHidden {
+                effect.isHidden = true
+                let plain = NSView(frame: effect.frame)
+                plain.wantsLayer = true
+                (row.window?.appearance ?? NSAppearance(named: .aqua)!).performAsCurrentDrawingAppearance {
+                    plain.layer?.backgroundColor = NSColor.unemphasizedSelectedContentBackgroundColor.cgColor
+                }
+                plain.layer?.cornerRadius = 5
+                row.addSubview(plain, positioned: .below, relativeTo: effect)
+            }
+        }
+        view.subviews.forEach(flattenVibrancy)
     }
 }
 
