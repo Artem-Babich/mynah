@@ -245,6 +245,10 @@ public final class DictationPipeline {
         // The last sentence polished while recording goes on in the words after it: polished again as a whole.
         if !fallback, carried.isEmpty, tailWords > 0, let last = units.last, Self.continues(last.recognized, with: pending) {
             units.removeLast()
+            // Not reused from polish ahead: the sentence and the first one after it go to the model together.
+            for sentence in Self.sentences(last.recognized) + Self.sentences(pending).prefix(1) {
+                aheadQueued.remove(Self.key(sentence))
+            }
             pending = last.recognized + " " + pending
         }
         flush(all: true)
@@ -259,11 +263,12 @@ public final class DictationPipeline {
             fallback: fallback, sttWait: sttWait, polishWait: polishWait, tailSeconds: tailSeconds, tailWords: tailWords)
     }
 
-    /// `next` (the words after the last piece) goes on with the sentence `previous`: it trailed off (…) or `next`
-    /// starts in lower case.
+    /// `next` (the words after the last piece) goes on with the sentence `previous`: it is unfinished (polished anyway
+    /// past 150 characters), trailed off (…) or `next` starts in lower case.
     nonisolated static func continues(_ previous: String, with next: String) -> Bool {
         let trimmed = previous.trimmingCharacters(in: .whitespaces)
-        return trimmed.hasSuffix("...") || trimmed.hasSuffix("…") || next.first(where: \.isLetter)?.isLowercase == true
+        return !endsSentence(trimmed) || trimmed.hasSuffix("...") || trimmed.hasSuffix("…")
+            || next.first(where: \.isLetter)?.isLowercase == true
     }
 
     // MARK: recognition

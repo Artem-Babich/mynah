@@ -362,8 +362,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             polish: { [controller = polish] text in
                 let enabled = await controller.state == .ready
                 let context = gate.context  // "" after a stop that came before the context was evaluated
-                return await PolishStep.run(text, enabled: enabled, protected: replacements.map(\.to),
-                                            allowStyleChanges: style.allowStyleChanges, context: context) {
+                return await PolishStep.run(
+                    text, enabled: enabled, protected: replacements.map(\.to), allowStyleChanges: style.allowStyleChanges,
+                    context: context,
+                    onLanguageChange: { Log.info("polish rejected: the language changed, \(text.count) chars pasted as recognized") }
+                ) {
                     try await polisher.polish($0, style: style, context: context)
                 }
             })

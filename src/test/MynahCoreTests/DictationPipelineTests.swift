@@ -445,6 +445,26 @@ struct DictationPipelineTests {
         #expect(result.text == "P(He stands. by the window.)")
     }
 
+    @Test("a last sentence continued by the words after it is polished again as a whole even when the same words were polished ahead")
+    func continuedSentencePolishedAheadIsPolishedAgain() async throws {
+        let recognizer = FakeRecognizer(["Okay.", "unused", "by the window."])
+        let polisher = FakePolisher()
+        let p = sensitivePipeline(recognizer, polisher)
+        // «Okay.» twice: the look-ahead at the short pause in the long one polishes the first ahead; then the piece.
+        let audio = speech(2, word: 0) + silence(0.3) + speech(2, word: 0) + silence(1) + quiet(1.2, word: 2) + silence(0.3)
+        await feed(p, audio)
+        #expect(await polisher.inputs == ["Okay."])  // polished ahead once, reused for both sentences of the piece
+        let result = try await p.finish(audio)
+        #expect(result.text == "P(Okay.) P(Okay. by the window.)")
+    }
+
+    @Test("a sentence polished unfinished because it grew past 150 characters is polished again with the words after it")
+    func longUnfinishedContinues() {
+        let long = String(repeating: "word ", count: 40) + "and"
+        #expect(DictationPipeline.continues(long, with: "Then it ends."))
+        #expect(!DictationPipeline.continues("It ended.", with: "Then a new one."))
+    }
+
     @Test("10 s after the last piece in which the pause detector heard nothing are recognized while recording, so the stop recognizes at most 10 s")
     func longUnheardStretchRecognizedWhileRecording() async throws {
         let recognizer = FakeRecognizer(["First one.", "Quiet words."])
