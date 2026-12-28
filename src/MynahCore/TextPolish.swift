@@ -95,6 +95,7 @@ public enum PolishPrompt {
         translate a sentence, even one with words of another language in it (a Russian sentence with English terms \
         stays Russian, the terms as they are). A "..." in a transcript marks where the speaker paused, not always \
         the end of a sentence: when the words after it go on with the same sentence, join them into one sentence. \
+        A transcript that ends with "..." stops mid-thought: keep it unfinished, never add words to finish it. \
         Reply with the cleaned transcript only, without tags.
         """
 

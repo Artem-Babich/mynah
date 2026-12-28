@@ -531,6 +531,15 @@ struct LiveTailTests {
 // in lower case, or it is short (3 words or fewer) — is polished together with that sentence as one unit; the result
 // replaces the previous sentence, in the pasted text and in the live bar.
 
+/// Returns the text as it got it, polished: what the pasted text is made of shows directly.
+private actor EchoPolisher {
+    var inputs: [String] = []
+    func polish(_ text: String) -> (text: String, outcome: PolishOutcome) {
+        inputs.append(text)
+        return (text, .polished)
+    }
+}
+
 /// Records what each call got: the text to polish and the text of this dictation polished before it.
 private actor ContextPolisher {
     var calls: [(text: String, dictation: String)] = []
@@ -668,8 +677,11 @@ struct RollingPolishTests {
         // The recognizer starts the words after its pause with a capital letter: that goes, with the pause mark.
         #expect(DictationPipeline.joinPauses("Добавил даже себе... Новый шорткат.") == "Добавил даже себе новый шорткат.")
         #expect(DictationPipeline.joinPauses("So he stands… Right here.") == "So he stands right here.")
-        // A one-letter word («I», «Я») or an abbreviation keeps its capital, and the mark stays for the model.
+        #expect(DictationPipeline.joinPauses("Мы торопимся... С этой фичей, допишем тесты на конвейер... И на полировку.")
+                == "Мы торопимся с этой фичей, допишем тесты на конвейер и на полировку.")
+        // The English «I» and an abbreviation keep their capital, and the mark stays for the model.
         #expect(DictationPipeline.joinPauses("I was thinking... I went home.") == "I was thinking... I went home.")
+        #expect(DictationPipeline.joinPauses("I was thinking... I'm home.") == "I was thinking... I'm home.")
         #expect(DictationPipeline.joinPauses("Use the... API now.") == "Use the... API now.")
         #expect(DictationPipeline.joinPauses("Ну... не знаю.") == "Ну... не знаю.")
     }
@@ -696,13 +708,92 @@ struct RollingPolishTests {
         #expect(jumps >= 1 && jumps <= 3)
     }
 
+    @Test("a fragment after a long unit that trailed off is joined to it without the pause mark and the capital letter")
+    func joinedAfterLongTrailedOffUnit() async throws {
+        // Past 150 characters a sentence that trailed off is polished without waiting; the next piece then joins it.
+        let long = String(repeating: "word ", count: 32) + "with the settings we came to as a result..."
+        let recognizer = FakeRecognizer([long, "Of our calibrations."])
+        let polisher = ContextPolisher()
+        let p = pipeline(recognizer, polisher)
+        let audio = pieces(2)
+        await feed(p, audio)
+        let result = try await p.finish(audio)
+        let joined = String(long.dropLast(3)) + " of our calibrations."
+        #expect(await polisher.inputs.last == joined)
+        #expect(result.recognized == joined)
+    }
+
+    // At stop the paste waits for the model, so it writes again at most ~100 characters it had already polished: a
+    // fragment that goes on with a longer sentence is polished alone and joined to it as text («...в результате» +
+    // «Наших калибровок.» → «...в результате наших калибровок.»); a short one after a longer sentence stays apart.
+
+    private func echoPipeline(_ recognizer: FakeRecognizer, _ polisher: EchoPolisher) -> DictationPipeline {
+        DictationPipeline(transcribe: { try await recognizer.transcribe($0) }, prepare: { TranscriptCleaner.clean($0) },
+                          polish: { await polisher.polish($0) })
+    }
+
+    @Test("at stop, words that go on with a sentence over 100 characters are polished alone and joined to it as text")
+    func stitchedAtStop() async throws {
+        let long = String(repeating: "word ", count: 32) + "with the settings we came to as a result..."
+        let recognizer = FakeRecognizer([long, "Of our calibrations."])
+        let polisher = EchoPolisher()
+        let p = echoPipeline(recognizer, polisher)
+        let audio = pieces(1) + speech(1.5, word: 1)  // the second fragment is the rest recognized at stop
+        await feed(p, audio)
+        let result = try await p.finish(audio)
+        #expect(await polisher.inputs == [long, "Of our calibrations."])
+        #expect(result.text == String(long.dropLast(3)) + " of our calibrations.")
+        #expect(result.recognized == String(long.dropLast(3)) + " of our calibrations.")
+    }
+
+    @Test("at stop, a sentence over 100 characters that trailed off and waits is kept as polished ahead; the rest joins it as text")
+    func pendingStitchedAtStop() async throws {
+        let waiting = "Hello there, I wanted to say that the new shortcut works well and the recognition is fine today, but..."
+        let recognizer = FakeRecognizer([waiting, "Then I stopped."])
+        let polisher = EchoPolisher()
+        let p = echoPipeline(recognizer, polisher)
+        let audio = pieces(1) + speech(1.5, word: 1)
+        await feed(p, audio)
+        let result = try await p.finish(audio)
+        #expect(await polisher.inputs == [waiting, "Then I stopped."])
+        #expect(result.text == "Hello there, I wanted to say that the new shortcut works well and the recognition is fine today, but then I stopped.")
+    }
+
+    /// Live case (hook): «…к которым мы пришли в результате...» was polished, then «Наших калибровок...» came as the
+    /// last piece and was polished ahead while I paused; the stop must not polish it a second time.
+    @Test("at stop, words joined as text to a sentence over 100 characters reuse their polish ahead instead of polishing again")
+    func stitchedReusesAhead() async throws {
+        let long = String(repeating: "word ", count: 32) + "with the settings we came to as a result..."
+        let recognizer = FakeRecognizer([long, "Of our calibrations..."])
+        let polisher = EchoPolisher()
+        let p = echoPipeline(recognizer, polisher)
+        let audio = pieces(2)
+        await feed(p, audio)
+        let result = try await p.finish(audio)
+        #expect(await polisher.inputs == [long, "Of our calibrations..."])
+        #expect(result.text == String(long.dropLast(3)) + " of our calibrations...")
+    }
+
+    @Test("at stop, a short sentence after one over 100 characters is polished on its own, as before 0.8.3")
+    func shortAfterLongAtStop() async throws {
+        let long = String(repeating: "word ", count: 25) + "and that is how the story ends."
+        let recognizer = FakeRecognizer([long, "And send it."])
+        let polisher = EchoPolisher()
+        let p = echoPipeline(recognizer, polisher)
+        let audio = pieces(1) + speech(1.5, word: 1)
+        await feed(p, audio)
+        let result = try await p.finish(audio)
+        #expect(await polisher.inputs == [long, "And send it."])
+        #expect(result.text == long + " And send it.")
+    }
+
     @Test("a unit is not joined past ~300 characters: a fragment after a long unit is polished on its own")
     func joinedUnitIsCapped() async throws {
         let long = String(repeating: "word ", count: 60) + "and then it trailed off..."
         let recognizer = FakeRecognizer([long, "To check the new recognition."])
         let polisher = ContextPolisher()
         let p = pipeline(recognizer, polisher)
-        let audio = pieces(1) + speech(1.5, word: 1)
+        let audio = pieces(2)  // while recording: at stop the text join applies
         await feed(p, audio)
         let result = try await p.finish(audio)
         #expect(await polisher.inputs == [long, "To check the new recognition."])

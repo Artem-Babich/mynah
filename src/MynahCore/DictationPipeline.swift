@@ -133,6 +133,9 @@ public final class DictationPipeline {
     static let maxJoinedChars = 300
     /// This dictation's polished text the model gets as context: at most this long (0.8.3).
     static let maxContextChars = 600
+    /// At stop the paste waits for the model, so it writes again at most this much text it had polished before (0.8.3):
+    /// words that go on with a longer sentence are polished alone and joined to it as text (`stitched`).
+    static let maxRepolishAtStop = 100
     /// A sentence of at most this many words probably goes on with the one before it («…рассказ. И отправлю.»).
     nonisolated static let maxShortWords = 3
     private static let tailMargin = 48_000  // 3 s kept after the last speech heard after the last piece (was 0.3 s)
@@ -246,6 +249,11 @@ public final class DictationPipeline {
         var tailSeconds = 0.0
         var tailWords = 0
         if !fallback, heardAfterCut || end - lastCut >= Self.minTail {
+            // A long sentence that trailed off was polished ahead: it is kept so, the rest is joined to it as text.
+            if Self.trailsOff(pending), pending.count > Self.maxRepolishAtStop {
+                polishInOrder(pending)
+                pending = ""
+            }
             do {
                 let raw = try await transcribe(Self.padded(all[lastCut..<end]))
                 let words = recognizedWords.count
@@ -276,6 +284,23 @@ public final class DictationPipeline {
             newChars: units.filter { !$0.beforeStop }.reduce(0) { $0 + $1.text.count },
             trimmed: trimmed, sttSeconds: sttSeconds, polishSeconds: Date().timeIntervalSince(t1), piecesBeforeStop: pieces,
             fallback: fallback, sttWait: sttWait, polishWait: polishWait, tailSeconds: tailSeconds, tailWords: tailWords)
+    }
+
+    /// `next` clearly goes on with the sentence `previous`: `previous` is unfinished or trailed off, or `next` starts in
+    /// lower case (not just short).
+    nonisolated static func goesOn(_ previous: String, with next: String) -> Bool {
+        !endsSentence(previous) || trailsOff(previous) || next.first(where: \.isLetter)?.isLowercase == true
+    }
+
+    /// `next` joined to `previous` as one sentence: the end mark of `previous` («.», «...», «…») goes, and so does
+    /// the capital letter of `next` (not of «I» or an abbreviation).
+    nonisolated static func stitched(_ previous: String, _ next: String) -> String {
+        var head = previous
+        if head.hasSuffix("...") { head.removeLast(3) } else if head.hasSuffix("…") || head.hasSuffix(".") { head.removeLast() }
+        guard let first = next.first, first.isUppercase else { return head + " " + next }
+        let second = next.dropFirst().first
+        let keeps = (first == "I" && !(second?.isLetter ?? false)) || (second?.isUppercase ?? false)
+        return head + " " + (keeps ? next : first.lowercased() + next.dropFirst())
     }
 
     /// `next` probably goes on with the sentence `previous`: `previous` is unfinished (polished anyway past 150
@@ -382,9 +407,24 @@ public final class DictationPipeline {
     /// goes on with the last unit (`continues`, 0.8.3), both go to the model as one unit and the result replaces the
     /// last one; a joined answer the guard rejects leaves the last unit as it was and polishes `sentence` alone.
     private func polishNext(_ sentence: String) async {
+        if stopped, let last = units.last, last.recognized.count > Self.maxRepolishAtStop,
+           Self.continues(last.recognized, with: sentence) {
+            // At stop: not polished again (the paste would wait for it). Words that clearly go on with it — it trailed
+            // off or was unfinished, or they start in lower case — are joined to it as text; a short sentence that only
+            // may go on with it stays apart, as before 0.8.3.
+            let alone = await polishAlone(sentence)
+            guard Self.goesOn(last.recognized, with: sentence), !last.text.hasSuffix("?"), !last.text.hasSuffix("!") else {
+                units.append(alone)
+                return
+            }
+            units[units.count - 1] = Unit(
+                recognized: Self.joinPauses(last.recognized + " " + sentence), text: Self.stitched(last.text, alone.text),
+                outcome: last.outcome == .polished ? .polished : alone.outcome, beforeStop: alone.beforeStop)
+            return
+        }
         if let last = units.last, last.recognized.count + 1 + sentence.count <= Self.maxJoinedChars,
            Self.continues(last.recognized, with: sentence) {
-            let joined = last.recognized + " " + sentence
+            let joined = Self.joinPauses(last.recognized + " " + sentence)
             let result = await polish(joined, dictationContext(upTo: units.count - 1))
             if result.outcome != .rejected || last.outcome != .polished {
                 units[units.count - 1] = Unit(recognized: joined, text: Self.trimmed(result.text), outcome: result.outcome,
@@ -392,12 +432,16 @@ public final class DictationPipeline {
                 return
             }
         }
+        units.append(await polishAlone(sentence))
+    }
+
+    /// A sentence polished on its own after the units so far: the result polished ahead when there is one.
+    private func polishAlone(_ sentence: String) async -> Unit {
         if let ready = ahead[Self.key(sentence)] {
-            units.append(Unit(recognized: sentence, text: ready.text, outcome: ready.outcome, beforeStop: true))
-            return
+            return Unit(recognized: sentence, text: ready.text, outcome: ready.outcome, beforeStop: true)
         }
         let result = await polish(sentence, dictationContext(upTo: units.count))
-        units.append(Unit(recognized: sentence, text: Self.trimmed(result.text), outcome: result.outcome, beforeStop: !stopped))
+        return Unit(recognized: sentence, text: Self.trimmed(result.text), outcome: result.outcome, beforeStop: !stopped)
     }
 
     /// This dictation's polished text before unit `end`, which the model gets as context (0.8.3): at most 600
@@ -460,12 +504,12 @@ public final class DictationPipeline {
 
     /// The recognizer marks a pause the speaker went on after with «...» and starts the words after it with a capital
     /// letter (tinyasr: every piece of a pass is a new sentence for it): «Добавил даже себе... Новый шорткат» (0.8.3).
-    /// Both go, so the sentence reads and is polished as one: «Добавил даже себе новый шорткат». A one-letter word
-    /// («I», «Я») or an abbreviation («API») keeps its capital and the mark (the model decides there), and so do words
-    /// in lower case after it.
+    /// Both go, so the sentence reads and is polished as one: «Добавил даже себе новый шорткат», «торопимся... С этой»
+    /// → «торопимся с этой». The English «I» and an abbreviation («API») keep their capital and the mark (the model
+    /// decides there), and so do words in lower case after it. A name loses its capital here; polish restores it.
     nonisolated static func joinPauses(_ text: String) -> String {
         guard text.contains("...") || text.contains("…"),
-              let regex = try? NSRegularExpression(pattern: #"(?<=[\p{L}\p{N}])(?:\.\.\.|…)\s+(\p{Lu})(?=\p{Ll})"#)
+              let regex = try? NSRegularExpression(pattern: #"(?<=[\p{L}\p{N}])(?:\.\.\.|…)\s+(?!I\b)(\p{Lu})(?!\p{Lu})"#)
         else { return text }
         var result = text
         for match in regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed() {

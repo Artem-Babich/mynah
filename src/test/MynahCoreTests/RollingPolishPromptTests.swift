@@ -61,6 +61,14 @@ struct RollingPolishPromptTests {
         #expect(PolishPrompt.prefix.contains("\"...\""))
         #expect(PolishPrompt.prefix.localizedCaseInsensitiveContains("pause"))
     }
+
+    /// Live case (list): «Второе забрать посылку на почте, третью...» came back as «…третью — посетить аптеку.»
+    /// The words after the pause had not been said yet; the model must not make them up.
+    @Test("the model is told that a transcript ending with «...» stops mid-thought and must not be finished with made-up words")
+    func trailingEllipsisKept() {
+        #expect(PolishPrompt.prefix.contains("ends with \"...\""))
+        #expect(PolishPrompt.prefix.localizedCaseInsensitiveContains("never add words"))
+    }
 }
 
 @Suite("Rolling polish: the guard")
