@@ -388,16 +388,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let style = settings.polishStyle
         let gate = contextGate
         let pipeline = DictationPipeline(
-            transcribe: { try await engine.transcribe(samples: $0) },
+            recognize: { try await engine.recognize(samples: $0) },
             prepare: { raw in
                 TranscriptCleaner.clean(raw).flatMap { TranscriptCleaner.clean(VocabularyReplacer.apply($0, replacements)) }
             },
-            contextualPolish: { [controller = polish] text, dictation in
+            markedPolish: { [controller = polish] text, dictation, uncertain in
                 let enabled = await controller.state == .ready
                 let context = gate.context  // "" after a stop that came before the context was evaluated
                 return await PolishStep.run(
                     text, enabled: enabled, protected: replacements.map(\.to), allowStyleChanges: style.allowStyleChanges,
-                    context: context, dictation: dictation,
+                    context: context, dictation: dictation, uncertain: uncertain,
                     onLanguageChange: { Log.info("polish rejected: the language changed, \(text.count) chars pasted as recognized") }
                 ) {
                     try await polisher.polish($0, style: style, context: context, dictation: dictation)

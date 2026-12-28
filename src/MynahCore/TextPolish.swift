@@ -96,6 +96,9 @@ public enum PolishPrompt {
         stays Russian, the terms as they are). A "..." in a transcript marks where the speaker paused, not always \
         the end of a sentence: when the words after it go on with the same sentence, join them into one sentence. \
         A transcript that ends with "..." stops mid-thought: keep it unfinished, never add words to finish it. \
+        A word marked [?] right after it was recognized unsure and may be misheard: check it against the meaning \
+        and the context, and when a similar-sounding word fits clearly better, write that word; when it fits, keep \
+        it. Change the other words only as the instruction says. Never write [?] in the reply. \
         Reply with the cleaned transcript only, without tags.
         """
 
@@ -118,6 +121,9 @@ public enum PolishPrompt {
         ("надо купить билеты на поест до москвы", "Надо купить билеты на поезд до Москвы."),
         ("i'll send you the file when i get back form lunch", "I'll send you the file when I get back from lunch."),
         ("давай встретимся по сле обеда у входа", "Давай встретимся после обеда у входа."),
+        ("Я закрыл тикед[?] и запушил[?] фикс в мастер.", "Я закрыл тикет и запушил фикс в мастер."),
+        ("Мы обсудили[?] новый слайт[?] на созвоне.", "Мы обсудили новый слайд на созвоне."),
+        ("The deploy[?] failed because the cash[?] was full.", "The deploy failed because the cache was full."),
     ]
 
     /// The prompt with the default instruction.
@@ -568,15 +574,18 @@ public enum PolishStep {
     /// `allowStyleChanges`: a rephrased result is accepted (`PolishGuard.restyled`). `context`: the text the model
     /// was given as earlier text in the window (R60), for the guard. `dictation`: this dictation's text polished so
     /// far (0.8.3), which the model was given too: an answer that copies either is rejected, and a misheard word may
-    /// become a term of either.
+    /// become a term of either. `uncertain`: words the recognizer was unsure of (0.8.5), marked for the model.
     public static func run(
         _ text: String, enabled: Bool, timeout: Duration = defaultTimeout, protected: [String] = [],
-        allowStyleChanges: Bool = false, context: String = "", dictation: String = "",
+        allowStyleChanges: Bool = false, context: String = "", dictation: String = "", uncertain: Set<String> = [],
         onLanguageChange: (@Sendable () -> Void)? = nil,
         polish: @escaping @Sendable (String) async throws -> String?
     ) async -> (text: String, outcome: PolishOutcome) {
         guard enabled else { return (text, .off) }
-        let reply = await withTimeout(timeout) { try await polish(text) }
+        // `uncertain` (0.8.5): the words the recognizer was unsure of reach the model marked; every answer is used
+        // without marks, and every other outcome returns `text` as it came (it never has any).
+        let marked = WordConfidence.mark(text, uncertain: uncertain)
+        let reply = await withTimeout(timeout) { try await polish(marked).map(WordConfidence.strip) }
         let seen = [context, dictation].filter { !$0.isEmpty }.joined(separator: " ")
         switch reply {
         case .timedOut: return (text, .timedOut)

@@ -115,11 +115,17 @@ public enum PrimaryLanguage {
     /// `transcribe`: recognizes the piece in one language (its code).
     public static func recognize(seconds: Double, primary: String, secondary: String?,
                                  transcribe: (String) async throws -> String) async throws -> String {
+        try await recognize(seconds: seconds, primary: primary, secondary: secondary, text: { $0 }, transcribe: transcribe)
+    }
+
+    /// The same for any result with a text (`Recognition`, 0.8.5: its unsure words come with it).
+    public static func recognize<R>(seconds: Double, primary: String, secondary: String?, text: (R) -> String,
+                                    transcribe: (String) async throws -> R) async throws -> R {
         let first = try await transcribe(primary)
-        let heard = PolishGuard.words(first).count
+        let heard = PolishGuard.words(text(first)).count
         guard let secondary, Double(heard) < seconds * minWordsPerSecond else { return first }
         let second = try await transcribe(secondary)
-        return PolishGuard.words(second).count > heard ? second : first
+        return PolishGuard.words(text(second)).count > heard ? second : first
     }
 }
 

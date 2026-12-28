@@ -11,7 +11,10 @@ import MynahEngine
 // mynah-cli [--model <id>] dictate <file> [out] — stop→paste time before/after 0.7.4 (real-time playback; out.*.txt texts)
 // mynah-cli polish [text…]                    — text polish (R58): download/load the model, polish each line
 //                                               (arguments, or stdin lines), print the pasted text and timings
-// mynah-cli polish --eval <tsv>                — score polish on scripts/polish-eval.tsv (fixed / false edits / rejected)
+// mynah-cli polish --eval <tsv>                — score polish on scripts/polish-eval.tsv (fixed / false edits / rejected);
+//                                               «word[?]» in the heard column: heard unsure (0.8.5), marked for the
+//                                               model as in the app (--no-marks: polished without them, to compare)
+// mynah-cli [--model <id>] words <file>…     — one full-context pass, every word with its confidence (JSON lines)
 //   polish options: --instruction <text> (own polish instruction), --allow-style (the relaxed guard an own instruction gets in the app)
 //   --context <text> (polish, dictate): earlier text in the window (R60), evaluated ahead as at recording start;
 //   --no-context (polish --eval): ignore the eval file's context column; MYNAH_CONTEXT_COLD=1 (dictate): not evaluated ahead;
@@ -36,6 +39,8 @@ if let i = args.firstIndex(of: "--instruction"), i + 1 < args.count {
 let style = PolishStyle(instruction: instruction, allowStyleChanges: allowStyle)
 let noContext = args.contains("--no-context")
 args.removeAll { $0 == "--no-context" }
+let noMarks = args.contains("--no-marks")
+args.removeAll { $0 == "--no-marks" }
 var contextText = ""
 if let i = args.firstIndex(of: "--context"), i + 1 < args.count {
     contextText = args[i + 1]
@@ -113,6 +118,17 @@ do {
     switch command {
     case "download":
         break
+    case "words" where args.count >= 2:
+        for path in args.dropFirst() {
+            print("# \(path)")
+            let samples = try AudioFileReader.samples(URL(fileURLWithPath: path))
+            if let tiny = engine as? TinyASREngine {
+                for piece in try await tiny.pieces(samples: samples) { print(piece) }
+            } else if let parakeet = engine as? ParakeetEngine {
+                let words = try await parakeet.words(samples: samples).words.map { ["text": $0.text, "conf": $0.conf ?? 1] as [String: Any] }
+                print(String(decoding: try JSONSerialization.data(withJSONObject: words), as: UTF8.self))
+            }
+        }
     case "transcribe" where args.count >= 2:
         let t1 = Date()
         let raw = try await engine.transcribe(file: URL(fileURLWithPath: args[1]))
@@ -182,11 +198,11 @@ do {
         }
         let debug = ProcessInfo.processInfo.environment["MYNAH_PIPELINE_DEBUG"] != nil
         let clock = Date()
-        let polish: DictationPipeline.ContextualPolish = { text, dictation in
+        let polish: DictationPipeline.MarkedPolish = { text, dictation, uncertain in
             let t = Date()
             let context = gate.context
             let r = await PolishStep.run(text, enabled: true, allowStyleChanges: style.allowStyleChanges, context: context,
-                                         dictation: dictation) {
+                                         dictation: dictation, uncertain: noMarks ? [] : uncertain) {
                 try await polisher.polish($0, style: style, context: context, dictation: dictation)
             }
             if debug {
@@ -201,14 +217,14 @@ do {
         let raw = try await engine.transcribe(samples: samples)
         let t1 = Date()
         // With MYNAH_CONTEXT_RACE the context must not be in the cache before playing: «before» polishes without it.
-        let before = race == nil ? await polish(TranscriptCleaner.clean(raw) ?? "", "")
+        let before = race == nil ? await polish(TranscriptCleaner.clean(raw) ?? "", "", [])
             : await PolishStep.run(TranscriptCleaner.clean(raw) ?? "", enabled: true) { try await polisher.polish($0, style: style) }
         let t2 = Date()
         print(String(format: "before: stt %.2fs + polish %.2fs = %.2fs (%d chars)", t1.timeIntervalSince(t0),
                      t2.timeIntervalSince(t1), t2.timeIntervalSince(t0), before.text.count))
         let pipeline = await MainActor.run {
-            DictationPipeline(transcribe: { try await engine.transcribe(samples: $0) },
-                              prepare: { TranscriptCleaner.clean($0) }, contextualPolish: polish)
+            DictationPipeline(recognize: { try await engine.recognize(samples: $0) },
+                              prepare: { TranscriptCleaner.clean($0) }, markedPolish: polish)
         }
         let chunk = Int(SpeechEngines.sampleRate / 10)
         let warmup: Task<Void, Never>? = race == nil || contextText.isEmpty ? nil : Task {
@@ -265,14 +281,21 @@ func polishEval(path: String, polisher: TextPolisher) async {
     for line in content.split(separator: "\n") where !line.hasPrefix("#") {
         let cols = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
         guard cols.count == 3 || cols.count == 4 else { continue }
-        let (kind, heard, expected) = (cols[0], cols[1], cols[2])
+        let (kind, marked, expected) = (cols[0], cols[1], cols[2])
+        // «word[?]»: heard unsure (0.8.5), marked for the model as the app does (`--no-marks`: not).
+        let (heard, found) = WordConfidence.parse(marked)
+        let uncertain: Set<String> = noMarks ? [] : found
         let context = cols.count == 4 && !noContext ? cols[3] : ""
         try? await polisher.warm(style, context: context)  // the app evaluates the context when recording starts
         let t = Date()
+        let echoed = Box(false)
         let result = await PolishStep.run(heard, enabled: true, allowStyleChanges: style.allowStyleChanges,
-                                          context: context) { text in
-            try await polisher.polish(text, style: style, context: context)
+                                          context: context, uncertain: uncertain) { text in
+            let answer = try await polisher.polish(text, style: style, context: context)
+            if answer?.contains("[?]") == true || answer?.contains("[ ?") == true { echoed.value = true }
+            return answer
         }
+        if echoed.value { counts["marks echoed by the model (taken out)", default: 0] += 1 }
         times.append(Date().timeIntervalSince(t))
         let verdict: String
         if result.outcome == .rejected {
@@ -297,4 +320,9 @@ func polishEval(path: String, polisher: TextPolisher) async {
     if !sorted.isEmpty {
         print(String(format: "time per phrase: median %.2fs, max %.2fs", sorted[sorted.count / 2], sorted.last!))
     }
+}
+
+final class Box<T>: @unchecked Sendable {
+    var value: T
+    init(_ value: T) { self.value = value }
 }

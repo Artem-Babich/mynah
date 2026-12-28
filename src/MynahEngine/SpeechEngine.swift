@@ -20,6 +20,8 @@ public protocol SpeechEngine: Actor {
     func load(progress: (@Sendable (Double) -> Void)?) async throws
     /// 16 kHz mono float samples → raw transcript (the final pass).
     func transcribe(samples: [Float]) async throws -> String
+    /// The same pass with the words heard unsure (R58, 0.8.5); a model without word confidences marks none.
+    func recognize(samples: [Float]) async throws -> Recognition
     func transcribe(file url: URL) async throws -> String
     /// nil until `load()` succeeded.
     func liveStarter() -> LiveStarter?
@@ -30,6 +32,10 @@ public protocol SpeechEngine: Actor {
 
 extension SpeechEngine {
     public nonisolated func setLanguages(_ codes: [String]) {}
+
+    public func recognize(samples: [Float]) async throws -> Recognition {
+        Recognition(text: try await transcribe(samples: samples))
+    }
 }
 
 public enum SpeechEngines {

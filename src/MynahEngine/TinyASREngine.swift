@@ -75,23 +75,41 @@ public actor TinyASREngine: SpeechEngine {
     /// Full-context second pass (beam 4, the library default) over the audio (a piece of the dictation, or all of it):
     /// in the primary language, in the second one only when the primary heard (almost) no words (R61).
     public func transcribe(samples: [Float]) async throws -> String {
+        try await recognize(samples: samples).text
+    }
+
+    /// With the words below `WordConfidence.threshold` (tinyasr's "conf", 0.8.5).
+    public func recognize(samples: [Float]) async throws -> Recognition {
         guard let models else { throw EngineError.notLoaded }
         let codes = languages.value
         guard let primary = codes.first else { return Self.pass(models, samples, nil) }
         return try await PrimaryLanguage.recognize(
-            seconds: Double(samples.count) / SpeechEngines.sampleRate, primary: primary, secondary: codes.dropFirst().first
+            seconds: Double(samples.count) / SpeechEngines.sampleRate, primary: primary, secondary: codes.dropFirst().first,
+            text: \.text
         ) { Self.pass(models, samples, $0) }
     }
 
     /// One full-context pass; `langs` as tinyasr takes it (nil: all of the model's languages).
-    private static func pass(_ models: TinyModels, _ samples: [Float], _ langs: String?) -> String {
+    private static func pass(_ models: TinyModels, _ samples: [Float], _ langs: String?) -> Recognition {
+        TinyASRFileText.recognition(pieces(models, samples, langs))
+    }
+
+    /// The pass's pieces as tinyasr gives them (JSON arrays of words).
+    static func pieces(_ models: TinyModels, _ samples: [Float], _ langs: String?) -> [String] {
         let file = samples.withUnsafeBufferPointer { pcm in
             withOptionalCString(langs) { tinyasr_file_new(models.pointer, pcm.baseAddress, pcm.count, $0, 0) }
         }
         defer { tinyasr_file_free(file) }
         var pieces: [String] = []
         while let piece = tinyasr_file_next(file) { pieces.append(String(cString: piece)) }
-        return TinyASRFileText.join(pieces)
+        return pieces
+    }
+
+    /// The words of one pass of `samples` with their confidences, as tinyasr gives them (`mynah-cli words`).
+    public func pieces(samples: [Float]) throws -> [String] {
+        guard let models else { throw EngineError.notLoaded }
+        let codes = languages.value
+        return Self.pieces(models, samples, codes.isEmpty ? nil : codes[0])
     }
 
     public func transcribe(file url: URL) async throws -> String {
