@@ -727,7 +727,7 @@ struct RollingPolishTests {
         #expect(contexts[8].count <= 900)
     }
 
-    @Test("a fragment after a long unit that trailed off is joined to it without the pause mark and the capital letter")
+    @Test("a fragment after a long unit that trailed off is polished alone and joined to it as text, without the pause mark and the capital letter")
     func joinedAfterLongTrailedOffUnit() async throws {
         // Past 150 characters a sentence that trailed off is polished without waiting; the next piece then joins it.
         let long = String(repeating: "word ", count: 32) + "with the settings we came to as a result..."
@@ -738,7 +738,7 @@ struct RollingPolishTests {
         await feed(p, audio)
         let result = try await p.finish(audio)
         let joined = String(long.dropLast(3)) + " of our calibrations."
-        #expect(await polisher.inputs.last == joined)
+        #expect(await polisher.inputs == [long, "Of our calibrations."])
         #expect(result.recognized == joined)
     }
 
@@ -793,6 +793,25 @@ struct RollingPolishTests {
         #expect(result.text == String(long.dropLast(3)) + " of our calibrations...")
     }
 
+    /// Live case (s30): «…если всё будет нормально...» (108 characters) was polished ahead; the piece «То в пятницу
+    /// можно выпускать.» came 0.1 s before the stop, so the paste waited 0.5 s for the whole sentence to be written
+    /// again. A sentence over 100 characters is not written again while recording either: the stop may come any moment.
+    @Test("while recording, words that go on with a sentence over 100 characters polished ahead are polished alone and joined to it as text")
+    func pendingStitchedWhileRecording() async throws {
+        let waiting = "Hello there, I wanted to say that the new shortcut works well and the recognition is fine today, but..."
+        let recognizer = FakeRecognizer([waiting, "Then I stopped."])
+        let polisher = EchoPolisher()
+        let p = echoPipeline(recognizer, polisher)
+        let audio = pieces(2)
+        await feed(p, audio)
+        await p.idle()
+        #expect(await polisher.inputs == [waiting, "Then I stopped."])
+        let result = try await p.finish(audio)
+        #expect(await polisher.inputs == [waiting, "Then I stopped."])
+        #expect(result.text == "Hello there, I wanted to say that the new shortcut works well and the recognition is fine today, but then I stopped.")
+        #expect(result.recognized == result.text)
+    }
+
     @Test("at stop, a short sentence after one over 100 characters is polished on its own, as before 0.8.3")
     func shortAfterLongAtStop() async throws {
         let long = String(repeating: "word ", count: 25) + "and that is how the story ends."
@@ -806,16 +825,18 @@ struct RollingPolishTests {
         #expect(result.text == long + " And send it.")
     }
 
-    @Test("a unit is not joined past ~300 characters: a fragment after a long unit is polished on its own")
+    @Test("a unit is not joined past ~300 characters: a long fragment after a short sentence is polished on its own")
     func joinedUnitIsCapped() async throws {
-        let long = String(repeating: "word ", count: 60) + "and then it trailed off..."
-        let recognizer = FakeRecognizer([long, "To check the new recognition."])
+        let first = "So that is what we did with the plan."
+        let fragment = "and then " + String(repeating: "word ", count: 52) + "until the end."
+        let recognizer = FakeRecognizer([first, fragment])
         let polisher = ContextPolisher()
         let p = pipeline(recognizer, polisher)
-        let audio = pieces(2)  // while recording: at stop the text join applies
+        let audio = pieces(2)
         await feed(p, audio)
         let result = try await p.finish(audio)
-        #expect(await polisher.inputs == [long, "To check the new recognition."])
-        #expect(result.text == "P(\(long)) P(To check the new recognition.)")
+        #expect(first.count + 1 + fragment.count > 300)
+        #expect(await polisher.inputs == [first, fragment])
+        #expect(result.text == "P(\(first)) P(\(fragment))")
     }
 }

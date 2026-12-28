@@ -133,9 +133,10 @@ public final class DictationPipeline {
     static let maxJoinedChars = 300
     /// This dictation's polished text the model gets as context: at most this long (0.8.3).
     static let maxContextChars = 600
-    /// At stop the paste waits for the model, so it writes again at most this much text it had polished before (0.8.3):
-    /// words that go on with a longer sentence are polished alone and joined to it as text (`stitched`).
-    static let maxRepolishAtStop = 100
+    /// The model writes again at most this much text it had polished before (0.8.3): a stop may come any moment and the
+    /// paste would wait for it. Words that go on with a longer sentence are polished alone and joined to it as text
+    /// (`stitched`).
+    static let maxRepolish = 100
     /// A sentence of at most this many words probably goes on with the one before it («…рассказ. И отправлю.»).
     nonisolated static let maxShortWords = 3
     private static let tailMargin = 48_000  // 3 s kept after the last speech heard after the last piece (was 0.3 s)
@@ -249,11 +250,6 @@ public final class DictationPipeline {
         var tailSeconds = 0.0
         var tailWords = 0
         if !fallback, heardAfterCut || end - lastCut >= Self.minTail {
-            // A long sentence that trailed off was polished ahead: it is kept so, the rest is joined to it as text.
-            if Self.trailsOff(pending), pending.count > Self.maxRepolishAtStop {
-                polishInOrder(pending)
-                pending = ""
-            }
             do {
                 let raw = try await transcribe(Self.padded(all[lastCut..<end]))
                 let words = recognizedWords.count
@@ -358,6 +354,11 @@ public final class DictationPipeline {
     private func recognized(_ raw: String, flushNow: Bool = true) {
         guard let text = prepare(raw) else { return }
         recognizedWords += PolishGuard.words(text).map(\.word)
+        // A long sentence that trailed off was polished ahead: it is kept so, the next words are joined to it as text.
+        if Self.trailsOff(pending), pending.count > Self.maxRepolish {
+            polishInOrder(pending)
+            pending = ""
+        }
         pending = Self.joinPauses(pending.isEmpty ? text : pending + " " + text)
         if flushNow { flush(all: false) }
     }
@@ -407,9 +408,9 @@ public final class DictationPipeline {
     /// goes on with the last unit (`continues`, 0.8.3), both go to the model as one unit and the result replaces the
     /// last one; a joined answer the guard rejects leaves the last unit as it was and polishes `sentence` alone.
     private func polishNext(_ sentence: String) async {
-        if stopped, let last = units.last, last.recognized.count > Self.maxRepolishAtStop,
+        if let last = units.last, last.recognized.count > Self.maxRepolish,
            Self.continues(last.recognized, with: sentence) {
-            // At stop: not polished again (the paste would wait for it). Words that clearly go on with it — it trailed
+            // Not polished again, while recording either (a stop may come any moment and the paste would wait for it). Words that clearly go on with it — it trailed
             // off or was unfinished, or they start in lower case — are joined to it as text; a short sentence that only
             // may go on with it stays apart, as before 0.8.3.
             let alone = await polishAlone(sentence)
