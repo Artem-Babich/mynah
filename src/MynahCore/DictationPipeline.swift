@@ -77,7 +77,9 @@ public struct PauseSegmenter: Sendable {
 /// - recognized text is polished sentence by sentence, in order; an unfinished sentence waits for the next piece;
 /// - at a short pause the open piece is recognized ahead and its sentences but the last one are polished ahead, so
 ///   when the same sentence comes out of the piece's own recognition, its polished text is ready;
-/// - at stop the silence at the end is cut off and only the rest of the open piece is recognized.
+/// - at stop only the rest after the last piece is recognized, always (0.8.1: quiet last words the pause detector did
+///   not hear are not lost); silence after speech it heard there is cut off, 3 s after that speech. A last sentence
+///   the rest goes on with is polished again together with the rest.
 /// If a piece fails to be recognized, `finish` recognizes the whole recording in one pass, as before 0.7.4.
 @MainActor
 public final class DictationPipeline {
@@ -101,6 +103,9 @@ public final class DictationPipeline {
         /// Of `sttSeconds` / `polishSeconds`: waiting for work started before stop.
         public var sttWait: Double
         public var polishWait: Double
+        /// Seconds of audio after the last piece recognized at stop, and the words recognized in it (0.8.1).
+        public var tailSeconds: Double = 0
+        public var tailWords = 0
     }
 
     public typealias Transcribe = @Sendable ([Float]) async throws -> String
@@ -115,7 +120,9 @@ public final class DictationPipeline {
 
     /// Unfinished text is polished anyway once it is this long (e.g. a model that writes no punctuation).
     static let maxPendingChars = 150
-    private static let tailMargin = 4_800  // 0.3 s kept after the last speech
+    private static let tailMargin = 48_000  // 3 s kept after the last speech heard after the last piece (was 0.3 s)
+    private static let minTail = 4_800  // a rest after the last piece shorter than 0.3 s holds no words
+    private static let unheardPiece = 160_000  // 10 s
     private static let lookAheadSpacing = 24_000  // at most one look-ahead per 1.5 s of audio
 
     private let transcribe: Transcribe
@@ -162,6 +169,13 @@ public final class DictationPipeline {
             enqueuePiece(lastCut..<cut)
             lastCut = cut
         }
+        // 10 s after the last piece with nothing heard (silence, or speech too quiet for the pause detector) are
+        // recognized now, so the rest left for the stop stays short however long the pause (0.8.1).
+        // shortcut: a quiet word that runs over this cut is split in two; fine while quiet speech that long is rare.
+        if let speechEnd = segmenter.speechEnd, speechEnd <= lastCut, fed - lastCut >= Self.unheardPiece {
+            enqueuePiece(lastCut..<fed)
+            lastCut = fed
+        }
         if segmenter.shortPauses != shortPausesSeen {
             shortPausesSeen = segmenter.shortPauses
             let at = segmenter.lastShortPause
@@ -196,15 +210,25 @@ public final class DictationPipeline {
         if all.count > fed { append(Array(all[fed...])) }
         stopped = true
         let speechEnd = segmenter.speechEnd
-        let end = min(all.count, (speechEnd ?? all.count) + Self.tailMargin)
+        // The pause detector may not hear quiet last words (0.8.1), so the rest after the last piece is recognized
+        // whatever it heard: only the silence after speech it heard there is cut, 3 s after it (quiet words may follow).
+        let heardAfterCut = speechEnd.map { $0 > lastCut } ?? false
+        let end = heardAfterCut ? min(all.count, (speechEnd ?? 0) + Self.tailMargin) : all.count
         let trimmed = Double(all.count - end) / 16_000
         let t0 = Date()
         await sttChain?.value
         let sttWait = Date().timeIntervalSince(t0)
         var fallback = failed || speechEnd == nil
-        if !fallback, let speechEnd, speechEnd > lastCut, end > lastCut {  // something was said after the last piece
+        let carried = pending  // unfinished text of the last piece: joined with the rest below
+        var tailSeconds = 0.0
+        var tailWords = 0
+        if !fallback, heardAfterCut || end - lastCut >= Self.minTail {
             do {
-                recognized(try await transcribe(Self.padded(all[lastCut..<end])), flushNow: false)
+                let raw = try await transcribe(Self.padded(all[lastCut..<end]))
+                let words = recognizedWords.count
+                recognized(raw, flushNow: false)  // nothing on silence
+                tailSeconds = Double(end - lastCut) / 16_000
+                tailWords = recognizedWords.count - words
             } catch { fallback = true }
         }
         if fallback {
@@ -218,6 +242,15 @@ public final class DictationPipeline {
         let t1 = Date()
         await polishChain?.value
         let polishWait = Date().timeIntervalSince(t1)
+        // The last sentence polished while recording goes on in the words after it: polished again as a whole.
+        if !fallback, carried.isEmpty, tailWords > 0, let last = units.last, Self.continues(last.recognized, with: pending) {
+            units.removeLast()
+            // Not reused from polish ahead: the sentence and the first one after it go to the model together.
+            for sentence in Self.sentences(last.recognized) + Self.sentences(pending).prefix(1) {
+                aheadQueued.remove(Self.key(sentence))
+            }
+            pending = last.recognized + " " + pending
+        }
         flush(all: true)
         await polishChain?.value
         return Result(
@@ -227,7 +260,15 @@ public final class DictationPipeline {
             reusedChars: units.filter(\.beforeStop).reduce(0) { $0 + $1.text.count },
             newChars: units.filter { !$0.beforeStop }.reduce(0) { $0 + $1.text.count },
             trimmed: trimmed, sttSeconds: sttSeconds, polishSeconds: Date().timeIntervalSince(t1), piecesBeforeStop: pieces,
-            fallback: fallback, sttWait: sttWait, polishWait: polishWait)
+            fallback: fallback, sttWait: sttWait, polishWait: polishWait, tailSeconds: tailSeconds, tailWords: tailWords)
+    }
+
+    /// `next` (the words after the last piece) goes on with the sentence `previous`: it is unfinished (polished anyway
+    /// past 150 characters), trailed off (…) or `next` starts in lower case.
+    nonisolated static func continues(_ previous: String, with next: String) -> Bool {
+        let trimmed = previous.trimmingCharacters(in: .whitespaces)
+        return !endsSentence(trimmed) || trimmed.hasSuffix("...") || trimmed.hasSuffix("…")
+            || next.first(where: \.isLetter)?.isLowercase == true
     }
 
     // MARK: recognition

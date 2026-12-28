@@ -225,9 +225,9 @@ do {
         if race != "wait", gate.recordingStopped() { warmup?.cancel() }
         if debug { FileHandle.standardError.write(Data(String(format: "[%6.2f] stop\n", t3.timeIntervalSince(clock)).utf8)) }
         let after = try await pipeline.finish(samples)
-        print(String(format: "after: stop→text %.2fs (trimmed %.1fs silence, stt after stop %.2fs (waited %.2fs), polish after stop %.2fs (waited %.2fs), %d pieces before stop, "
+        print(String(format: "after: stop→text %.2fs (trimmed %.1fs silence, stt after stop %.2fs (waited %.2fs, tail %.1fs, %d words), polish after stop %.2fs (waited %.2fs), %d pieces before stop, "
                      + "polish reused %d chars, new %d chars, fallback %@)", Date().timeIntervalSince(t3), after.trimmed,
-                     after.sttSeconds, after.sttWait, after.polishSeconds, after.polishWait, after.piecesBeforeStop, after.reusedChars, after.newChars, after.fallback ? "yes" : "no"))
+                     after.sttSeconds, after.sttWait, after.tailSeconds, after.tailWords, after.polishSeconds, after.polishWait, after.piecesBeforeStop, after.reusedChars, after.newChars, after.fallback ? "yes" : "no"))
         if let out {
             try (TranscriptCleaner.clean(raw) ?? "").write(toFile: out + ".before.raw.txt", atomically: true, encoding: .utf8)
             try before.text.write(toFile: out + ".before.txt", atomically: true, encoding: .utf8)
