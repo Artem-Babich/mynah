@@ -17,6 +17,9 @@ final class SettingsWindowController {
         self.history = history
     }
 
+    /// On screen: an automatic update waits until it is closed (0.8.4).
+    var isVisible: Bool { window?.isVisible == true }
+
     /// `page`: open on that page (the menu's «⚠️ Polish isn't working» opens General); nil keeps the current one.
     func show(page: SettingsPage? = nil) {
         if let page { settings.page = page }
@@ -514,6 +517,11 @@ struct GeneralPage: View {
                     }
                 if let loginError {
                     Text(loginError).font(.caption).foregroundStyle(.orange)
+                }
+                // R54 (0.8.4): the second Text is the grouped form's grey subtitle under the title.
+                Toggle(isOn: $model.settings.installUpdatesAutomatically) {
+                    Text(L.t(.installUpdatesAutomatically, lang))
+                    Text(L.t(.installUpdatesAutomaticallyHint, lang))
                 }
                 // One row; in a narrow window (Russian) two rows instead of truncated titles.
                 ViewThatFits(in: .horizontal) {

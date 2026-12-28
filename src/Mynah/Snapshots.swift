@@ -106,6 +106,26 @@ enum Snapshots {
             }
         }
 
+        // R54 (0.8.4): «Install updates automatically» off (the default) and on, at the usual and the narrowest width.
+        let autoUpdateCases: [(String, CGFloat, Bool)] = [
+            ("settings-5r-general-auto-update-off", 620, false),
+            ("settings-5s-general-auto-update-on", 620, true),
+            ("settings-5t-general-narrow-auto-update-off", 520, false),
+            ("settings-5u-general-narrow-auto-update-on", 520, true),
+        ]
+        for (name, width, on) in autoUpdateCases {
+            for lang in AppLanguage.allCases {
+                let settings = settingsModel(lang)
+                settings.polishState = .ready
+                settings.speechModelStatus = .ready
+                settings.settings.installUpdatesAutomatically = on
+                write(SettingsPageView(page: .general, settings: settings, history: history)
+                        .environment(\.locale, lang.locale),
+                      size: CGSize(width: width, height: 1100),
+                      to: dir.appendingPathComponent("\(name)-\(lang.rawValue).png"))
+            }
+        }
+
         // R61 (0.8.2): «Recognition languages» with tinyasr en-ru-uk: primary Russian and second English (the owner's
         // settings after the migration), and with no second language; at the usual and the narrowest width.
         let languageCases: [(String, CGFloat, String?)] = [

@@ -70,6 +70,8 @@ public struct AppSettings: Equatable, Sendable {
     /// The user's polish instruction (2026-12-26); nil = the default one (`PolishPrompt.defaultInstruction`).
     /// Text polish itself has no setting (0.7.4, R58): it always runs where the model can (Apple Silicon).
     public var polishInstruction: String? = nil
+    /// «Install updates automatically» (0.8.4, R54): Sparkle downloads updates and Mynah installs them when idle.
+    public var installUpdatesAutomatically: Bool = false
 
     public init() {}
 
@@ -97,7 +99,7 @@ extension AppSettings: Codable {
     private enum Keys: String, CodingKey {
         case toggleHotkey, pushToTalkHotkey, cancelHotkey, sendHotkey, soundTheme, soundVolume,
             inputDeviceUID, mediaWhileRecording, recordingWindow, replacements, language, onboardingCompleted,
-            speechModel, recognitionLanguages, recognitionLanguageRoles, polishInstruction
+            speechModel, recognitionLanguages, recognitionLanguageRoles, polishInstruction, installUpdatesAutomatically
         // Read by nothing since 0.7.4 (polish has no switches): `textPolish`, `polishOnByDefault`, `polishAllowStyleChanges`.
     }
 
@@ -129,6 +131,8 @@ extension AppSettings: Codable {
         recognitionLanguageRoles = (try? c.decodeIfPresent(Bool.self, forKey: .recognitionLanguageRoles))
             ?? d.recognitionLanguageRoles
         polishInstruction = try? c.decodeIfPresent(String.self, forKey: .polishInstruction)
+        installUpdatesAutomatically = (try? c.decodeIfPresent(Bool.self, forKey: .installUpdatesAutomatically))
+            ?? d.installUpdatesAutomatically
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -149,6 +153,7 @@ extension AppSettings: Codable {
         try c.encode(recognitionLanguages, forKey: .recognitionLanguages)
         try c.encode(recognitionLanguageRoles, forKey: .recognitionLanguageRoles)
         try c.encode(polishInstruction, forKey: .polishInstruction)
+        try c.encode(installUpdatesAutomatically, forKey: .installUpdatesAutomatically)
     }
 }
 

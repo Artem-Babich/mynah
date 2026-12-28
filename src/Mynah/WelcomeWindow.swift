@@ -94,6 +94,9 @@ final class WelcomeWindowController: NSObject, NSWindowDelegate {
         }
     }
 
+    /// On screen: an automatic update waits until it is closed (0.8.4).
+    var isVisible: Bool { window?.isVisible == true }
+
     func show() {
         if window == nil {
             let w = NSWindow(

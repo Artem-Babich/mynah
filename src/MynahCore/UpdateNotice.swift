@@ -25,4 +25,17 @@ public struct UpdateNotice: Equatable, Sendable {
     public mutating func sessionFinished() {
         version = nil
     }
+
+
+    /// «Install updates automatically» (0.8.4): `version` was downloaded and installs itself when Mynah is idle, so
+    /// there is nothing to show (a dot from an earlier reminder for it goes away).
+    public mutating func autoInstallPending(version: String) {
+        self.version = nil
+    }
+
+    /// The automatic install of `version` failed (or the switch was turned off while it waited): the dot and the item
+    /// come back, so the user can install it by hand.
+    public mutating func autoInstallFailed(version: String) {
+        self.version = version
+    }
 }

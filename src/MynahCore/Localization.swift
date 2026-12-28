@@ -66,7 +66,7 @@ public enum L {
         case recordingSection, microphone, microphoneDefault, microphoneMissing
         case mediaWhileRecording, mediaPause, mediaNothing
         case recordingWindowSection, recordingWindowLabel, windowBar, windowNone
-        case applicationSection, launchAtLogin, openLog, openHistory, openDataFolder, language
+        case applicationSection, launchAtLogin, installUpdatesAutomatically, installUpdatesAutomaticallyHint, openLog, openHistory, openDataFolder, language
         // speech models
         case speechModel, modelParakeet, modelTinyEnRuUk, modelTinyBgSrHrBsSlMk
         case errDownloadChecksum, errDownloadArchive, modelChoice
@@ -179,6 +179,8 @@ public enum L {
         .windowNone: "No window",
         .applicationSection: "Application",
         .launchAtLogin: "Launch at login",
+        .installUpdatesAutomatically: "Install updates automatically",
+        .installUpdatesAutomaticallyHint: "Mynah restarts itself when you're not dictating.",
         .openLog: "Open log",
         .openHistory: "Open history (JSON)",
         .openDataFolder: "Open data folder",
@@ -341,6 +343,8 @@ public enum L {
         .windowNone: "Без окна",
         .applicationSection: "Приложение",
         .launchAtLogin: "Запускать при входе в систему",
+        .installUpdatesAutomatically: "Устанавливать обновления автоматически",
+        .installUpdatesAutomaticallyHint: "Mynah перезапустится сам, когда вы не диктуете.",
         .openLog: "Открыть лог",
         .openHistory: "Открыть историю (JSON)",
         .openDataFolder: "Открыть папку данных",

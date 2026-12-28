@@ -82,8 +82,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Log.info("launch \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?")")
-        updater = Updater()
+        updater = Updater(installsAutomatically: settings.installUpdatesAutomatically)
         updater.onNoticeChange = { [weak self] in self?.refreshIcon() }
+        updater.activity = { [weak self] in self?.activity ?? .idle }
         L.current = settings.language
         migrateRecognitionLanguages()
         NSApp.mainMenu = Self.makeMainMenu()
@@ -136,6 +137,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 guard let self else { return }
                 self.engine.setLanguages(settings.languages(for: self.activeModel))
             }
+            .store(in: &cancellables)
+        settingsModel.$settings
+            .dropFirst()
+            .map(\.installUpdatesAutomatically)
+            .removeDuplicates()
+            .sink { [weak self] on in self?.updater.setInstallsAutomatically(on) }
             .store(in: &cancellables)
         settingsModel.retryPolish = { [weak self] in self?.polish.retry() }
         settingsModel.retrySpeechModel = { [weak self] in
@@ -236,6 +243,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func isBusy(_ status: Status) -> Bool { status == .recording || status == .transcribing }
+
+    /// What an automatic update waits for (0.8.4): a dictation (recording through paste), a model download or load,
+    /// the Settings or Welcome window on screen.
+    private var activity: AppActivity {
+        var downloading = false
+        if case .loading = status { downloading = true }
+        switch settingsModel.polishState {
+        case .downloading, .loading: downloading = true
+        default: break
+        }
+        return AppActivity(dictating: isBusy(status), downloadingModel: downloading,
+                           windowOpen: settingsWindow.isVisible || welcomeWindow.isVisible)
+    }
 
     /// Unloads the current model and loads (downloading if needed) `model` (R49).
     private func switchModel(to model: SpeechModel) {
