@@ -342,11 +342,14 @@ public final class DictationPipeline {
         sttChain = Task { [weak self] in
             await previous?.value
             guard let self, !self.failed, !self.stopped, !Task.isCancelled,
-                  let raw = try? await transcribe(audio), let text = self.prepare(raw).map(Self.joinPauses),
-                  self.pending.isEmpty  // its first sentence would be joined to unfinished text
+                  let raw = try? await transcribe(audio), let text = self.prepare(raw).map(Self.joinPauses)
             else { return }
+            // Joined to the text that waits, as the piece will be (`recognized`, 0.8.3).
+            let pending = self.pending
+            let base = pending.isEmpty || (Self.trailsOff(pending) && pending.count > Self.maxRepolish)
+                ? text : Self.joinPauses(pending + " " + text)
             // Not the last sentence: it may be unfinished (the recognizer ends any audio with a full stop).
-            for sentence in Self.sentences(text).dropLast() where Self.endsSentence(sentence) { self.polishAhead(sentence) }
+            for sentence in Self.sentences(base).dropLast() where Self.endsSentence(sentence) { self.polishAhead(sentence) }
         }
     }
 

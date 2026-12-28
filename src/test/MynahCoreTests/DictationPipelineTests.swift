@@ -572,6 +572,24 @@ struct RollingPolishTests {
         (0..<count).flatMap { speech(2, word: $0) + silence(1) }
     }
 
+    /// Live case (s60): «…это будет Маша...» waited for the next piece; 0.8.2 polished «Но ей нужен помощник.» ahead at a
+    /// short pause, 0.8.3 did not (the waiting sentence would be joined to it), so the stop polished it. A look-ahead
+    /// joins the waiting sentence the same way the piece will.
+    @Test("at a short pause, a sentence that waits after «...» is polished ahead together with the words that go on with it")
+    func lookAheadJoinsWaiting() async throws {
+        let recognizer = FakeRecognizer(["So we agreed...", "That we ship in March.", "And that is all.", "Thanks."])
+        let polisher = ContextPolisher()
+        let p = pipeline(recognizer, polisher)
+        // A piece, then short pauses (look-ahead), then the last words; all after the piece is recognized at stop.
+        let audio = speech(2, word: 0) + silence(1) + speech(2, word: 1) + silence(0.3) + speech(2, word: 2)
+            + silence(0.3) + speech(1, word: 3)
+        await feed(p, audio)
+        #expect(await polisher.inputs == ["So we agreed...", "So we agreed that we ship in March."])
+        let result = try await p.finish(audio)
+        #expect(await polisher.inputs == ["So we agreed...", "So we agreed that we ship in March.", "And that is all. Thanks."])
+        #expect(result.text == "P(So we agreed that we ship in March.) P(And that is all. Thanks.)")
+    }
+
     @Test("the owner's dictation: fragments after «...», short ones and the last words are polished with the sentence they go on with")
     func ownersDictation() async throws {
         let fragments = ["Я обновился.", "Добавил даже себе...", "Новый шорткат, решил проверить, как работает...",
