@@ -70,7 +70,7 @@ public enum L {
         // speech models
         case speechModel, modelParakeet, modelTinyEnRuUk, modelTinyBgSrHrBsSlMk
         case errDownloadChecksum, errDownloadArchive, modelChoice
-        case recognitionLanguages, recognitionLanguagesHint
+        case recognitionLanguages, recognitionLanguagesHint, primaryLanguage, secondaryLanguage, noSecondaryLanguage
         // text polish (R58)
         case textPolish, polishDownloading, polishLoading, polishFailed, polishUnsupported
         // polish instruction (R58, 2026-12-26)
@@ -191,7 +191,10 @@ public enum L {
         .errDownloadArchive: "the downloaded file can't be unpacked — try again",
         .modelChoice: "%@ · ~%d MB",
         .recognitionLanguages: "Recognition languages",
-        .recognitionLanguagesHint: "Mynah recognizes speech only in the checked languages. At least one stays checked.",
+        .recognitionLanguagesHint: "Mynah recognizes speech in the primary language. The second one is used only when the primary hears no words, e.g. a whole phrase in the second language.",
+        .primaryLanguage: "Primary language",
+        .secondaryLanguage: "Second language",
+        .noSecondaryLanguage: "None",
         .textPolish: "Text polish",
         .polishDownloading: "Downloading model… %d%%",
         .polishLoading: "Loading model…",
@@ -350,7 +353,10 @@ public enum L {
         .errDownloadArchive: "скачанный файл не распаковывается — попробуйте ещё раз",
         .modelChoice: "%@ · ~%d МБ",
         .recognitionLanguages: "Языки распознавания",
-        .recognitionLanguagesHint: "Mynah распознаёт речь только на отмеченных языках. Хотя бы один остаётся отмеченным.",
+        .recognitionLanguagesHint: "Mynah распознаёт речь на основном языке. Второй используется, только когда основной не слышит слов, например целая фраза на втором языке.",
+        .primaryLanguage: "Основной язык",
+        .secondaryLanguage: "Второй язык",
+        .noSecondaryLanguage: "Нет",
         .textPolish: "Полировка текста",
         .polishDownloading: "Загрузка модели… %d%%",
         .polishLoading: "Подготовка модели…",

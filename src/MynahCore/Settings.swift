@@ -62,8 +62,11 @@ public struct AppSettings: Equatable, Sendable {
     public var onboardingCompleted: Bool = false
     /// Speech model used for live preview and the pasted text (R47).
     public var speechModel: SpeechModel = .default
-    /// Checked recognition languages per tinyasr model (key: model id); read via `languages(for:)` (R57).
+    /// Recognition languages per tinyasr model (key: model id); read via `languages(for:)` (R57). Since 0.8.2 (R61):
+    /// the primary language, then the second one if chosen; until then the checked languages in the model's order.
     public var recognitionLanguages: [String: [String]] = [:]
+    /// `recognitionLanguages` holds primary and second languages (migrated once from the checked ones, 0.8.2).
+    public var recognitionLanguageRoles: Bool = false
     /// The user's polish instruction (2026-12-26); nil = the default one (`PolishPrompt.defaultInstruction`).
     /// Text polish itself has no setting (0.7.4, R58): it always runs where the model can (Apple Silicon).
     public var polishInstruction: String? = nil
@@ -94,7 +97,7 @@ extension AppSettings: Codable {
     private enum Keys: String, CodingKey {
         case toggleHotkey, pushToTalkHotkey, cancelHotkey, sendHotkey, soundTheme, soundVolume,
             inputDeviceUID, mediaWhileRecording, recordingWindow, replacements, language, onboardingCompleted,
-            speechModel, recognitionLanguages, polishInstruction
+            speechModel, recognitionLanguages, recognitionLanguageRoles, polishInstruction
         // Read by nothing since 0.7.4 (polish has no switches): `textPolish`, `polishOnByDefault`, `polishAllowStyleChanges`.
     }
 
@@ -123,6 +126,8 @@ extension AppSettings: Codable {
         speechModel = (try? c.decodeIfPresent(SpeechModel.self, forKey: .speechModel)) ?? d.speechModel
         recognitionLanguages = (try? c.decodeIfPresent([String: [String]].self, forKey: .recognitionLanguages))
             ?? d.recognitionLanguages
+        recognitionLanguageRoles = (try? c.decodeIfPresent(Bool.self, forKey: .recognitionLanguageRoles))
+            ?? d.recognitionLanguageRoles
         polishInstruction = try? c.decodeIfPresent(String.self, forKey: .polishInstruction)
     }
 
@@ -142,6 +147,7 @@ extension AppSettings: Codable {
         try c.encode(onboardingCompleted, forKey: .onboardingCompleted)
         try c.encode(speechModel, forKey: .speechModel)
         try c.encode(recognitionLanguages, forKey: .recognitionLanguages)
+        try c.encode(recognitionLanguageRoles, forKey: .recognitionLanguageRoles)
         try c.encode(polishInstruction, forKey: .polishInstruction)
     }
 }

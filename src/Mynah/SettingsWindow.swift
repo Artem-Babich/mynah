@@ -416,6 +416,39 @@ private struct SpeechModelStatus: View {
     }
 }
 
+/// «Recognition languages» (R57): the primary language and the second one, or «None» (R61, 0.8.2; was: a checkbox per
+/// language). The second list leaves out the primary language; choosing the second one as primary swaps them.
+private struct RecognitionLanguagesSection: View {
+    @ObservedObject var model: SettingsModel
+    let speechModel: SpeechModel
+    let lang: AppLanguage
+
+    var body: some View {
+        let primary = model.settings.primaryLanguage(for: speechModel) ?? speechModel.languages[0]
+        Section {
+            Picker(L.t(.primaryLanguage, lang), selection: Binding(
+                get: { primary },
+                set: { model.settings.setPrimaryLanguage($0, for: speechModel) })) {
+                ForEach(speechModel.languages, id: \.self) { code in
+                    Text(RecognitionLanguage.name(code)).tag(code)
+                }
+            }
+            Picker(L.t(.secondaryLanguage, lang), selection: Binding<String?>(
+                get: { model.settings.secondaryLanguage(for: speechModel) },
+                set: { model.settings.setSecondaryLanguage($0, for: speechModel) })) {
+                Text(L.t(.noSecondaryLanguage, lang)).tag(String?.none)
+                ForEach(speechModel.languages.filter { $0 != primary }, id: \.self) { code in
+                    Text(RecognitionLanguage.name(code)).tag(String?.some(code))
+                }
+            }
+        } header: {
+            Text(L.t(.recognitionLanguages, lang))
+        } footer: {
+            Text(L.t(.recognitionLanguagesHint, lang)).font(.caption).foregroundStyle(.secondary)
+        }
+    }
+}
+
 struct GeneralPage: View {
     @ObservedObject var model: SettingsModel
     @State private var launchAtLogin = LaunchAtLogin.isEnabled
@@ -455,22 +488,9 @@ struct GeneralPage: View {
                 }
             }
 
-            // R57: tinyasr only; Parakeet has no language option.
-            let speechModel = model.settings.speechModel
-            if !speechModel.languages.isEmpty {
-                let checked = model.settings.languages(for: speechModel)
-                Section {
-                    ForEach(speechModel.languages, id: \.self) { code in
-                        Toggle(RecognitionLanguage.name(code), isOn: Binding(
-                            get: { checked.contains(code) },
-                            set: { model.settings.setLanguage(code, enabled: $0, for: speechModel) }))
-                            .disabled(checked == [code])  // the last checked language stays
-                    }
-                } header: {
-                    Text(L.t(.recognitionLanguages, lang))
-                } footer: {
-                    Text(L.t(.recognitionLanguagesHint, lang)).font(.caption).foregroundStyle(.secondary)
-                }
+            // R57, R61: tinyasr only; Parakeet has no language option.
+            if !model.settings.speechModel.languages.isEmpty {
+                RecognitionLanguagesSection(model: model, speechModel: model.settings.speechModel, lang: lang)
             }
 
             // R58 (0.7.4): polish is always on; nothing about it on Intel Macs.

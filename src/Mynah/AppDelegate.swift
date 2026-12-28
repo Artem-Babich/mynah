@@ -85,6 +85,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         updater = Updater()
         updater.onNoticeChange = { [weak self] in self?.refreshIcon() }
         L.current = settings.language
+        migrateRecognitionLanguages()
         NSApp.mainMenu = Self.makeMainMenu()
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         let menu = NSMenu()
@@ -179,6 +180,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             sender.reply(toApplicationShouldTerminate: true)
         }
         return .terminateLater
+    }
+
+    /// R61 (0.8.2), once: the checked recognition languages become a primary and a second language; Russian is primary
+    /// when checked and the interface is Russian or the history is mostly Cyrillic.
+    private func migrateRecognitionLanguages() {
+        var migrated = settings
+        let cyrillic = RecognitionLanguageMigration.mostlyCyrillic(historyModel.entries.map(\.text))
+        guard migrated.migrateRecognitionLanguages(historyMostlyCyrillic: cyrillic) else { return }
+        settingsModel.settings = migrated
+        Log.info("recognition languages migrated (history mostly Cyrillic: \(cyrillic ? "yes" : "no")): "
+            + SpeechModel.allCases.filter { !$0.languages.isEmpty }
+            .map { "\($0.rawValue) \(migrated.languages(for: $0).joined(separator: ","))" }.joined(separator: "; "))
     }
 
     private func startLoading() {

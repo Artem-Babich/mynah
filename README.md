@@ -4,7 +4,7 @@ Local push-to-talk dictation for macOS. ⌥W → speak → text appears in the a
 Speech models, picked in Settings → General:
 - **Parakeet TDT v3** (default, 25 languages) on the Neural Engine via [FluidAudio](https://github.com/FluidInference/FluidAudio);
 - **tinyasr** `en-ru-uk` (English, Russian, Ukrainian) and `bg-sr-hr-bs-sl-mk` (Bulgarian, Serbian, Croatian, Bosnian, Slovenian, Macedonian) via [tinyasr](https://github.com/dkaraush/tinyasr) — small (~35 MB) models with their own live preview.
-  Settings → General → **Recognition languages** limits a tinyasr model to the languages you check (e.g. uncheck Ukrainian if Russian comes out as Ukrainian).
+  Settings → General → **Recognition languages**: a tinyasr model recognizes in your **primary language** (English terms you say in it included) and tries the **second language** (or none) only when the primary one hears no words.
 
 **Text polish** (always on, Apple Silicon only; its model and instruction are in Settings → General): right before pasting, a local
 language model adds punctuation and capitals, removes fillers (um, uh, э, ну) and repeated words and fixes words the

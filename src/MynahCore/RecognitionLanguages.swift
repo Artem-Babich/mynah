@@ -18,7 +18,7 @@ extension SpeechModel {
     public var hearsRussian: Bool { self == .parakeetV3 || languages.contains("ru") }
 }
 
-/// Checkbox labels: each language in its own name, like the interface-language picker.
+/// Picker labels: each language in its own name, like the interface-language picker.
 public enum RecognitionLanguage {
     private static let names: [String: String] = [
         "en": "English", "ru": "Русский", "uk": "Українська",
@@ -30,25 +30,96 @@ public enum RecognitionLanguage {
 }
 
 extension AppSettings {
-    /// The checked recognition languages of `model`, in the model's order. Nothing stored (or nothing
-    /// the model still knows) = all of them, the behaviour from before the option existed.
+    /// The primary language of `model`, then its second one if chosen (R61); [] for Parakeet. Settings from 0.8.1 and
+    /// older (checked languages, not yet migrated) are read with the migration rule, without the history.
     public func languages(for model: SpeechModel) -> [String] {
-        let stored = Set(recognitionLanguages[model.rawValue] ?? [])
-        let checked = model.languages.filter(stored.contains)
-        return checked.isEmpty ? model.languages : checked
+        guard !model.languages.isEmpty else { return [] }
+        var stored: [String] = []
+        for code in recognitionLanguages[model.rawValue] ?? [] where model.languages.contains(code) && !stored.contains(code) {
+            stored.append(code)
+        }
+        if recognitionLanguageRoles, !stored.isEmpty { return Array(stored.prefix(2)) }
+        return RecognitionLanguageMigration.roles(checked: stored, of: model, preferRussian: language == .ru)
     }
 
-    /// Checks or unchecks one language of `model`; the last checked one stays, unknown codes are ignored.
-    public mutating func setLanguage(_ code: String, enabled: Bool, for model: SpeechModel) {
+    public func primaryLanguage(for model: SpeechModel) -> String? { languages(for: model).first }
+    public func secondaryLanguage(for model: SpeechModel) -> String? { languages(for: model).dropFirst().first }
+
+    /// Choosing the second language as primary swaps the two. Unknown codes are ignored.
+    public mutating func setPrimaryLanguage(_ code: String, for model: SpeechModel) {
         guard model.languages.contains(code) else { return }
-        var checked = Set(languages(for: model))
-        if enabled {
-            checked.insert(code)
-        } else {
-            checked.remove(code)
+        migrateRecognitionLanguages(historyMostlyCyrillic: false)
+        let current = languages(for: model)
+        var second = secondaryLanguage(for: model)
+        if second == code { second = current.first }
+        recognitionLanguages[model.rawValue] = [code] + (second.map { [$0] } ?? [])
+    }
+
+    /// nil = no second language. The primary language itself and unknown codes are ignored.
+    public mutating func setSecondaryLanguage(_ code: String?, for model: SpeechModel) {
+        guard let primary = primaryLanguage(for: model), code != primary else { return }
+        if let code, !model.languages.contains(code) { return }
+        migrateRecognitionLanguages(historyMostlyCyrillic: false)
+        recognitionLanguages[model.rawValue] = [primary] + (code.map { [$0] } ?? [])
+    }
+
+    /// Once (0.8.2): the checked languages of every tinyasr model become its primary and second language. Returns
+    /// whether anything was migrated (then the settings should be saved).
+    @discardableResult
+    public mutating func migrateRecognitionLanguages(historyMostlyCyrillic: Bool) -> Bool {
+        guard !recognitionLanguageRoles else { return false }
+        let preferRussian = language == .ru || historyMostlyCyrillic
+        for model in SpeechModel.allCases where !model.languages.isEmpty {
+            let checked = model.languages.filter((recognitionLanguages[model.rawValue] ?? []).contains)
+            recognitionLanguages[model.rawValue] = RecognitionLanguageMigration.roles(
+                checked: checked, of: model, preferRussian: preferRussian)
         }
-        guard !checked.isEmpty else { return }
-        recognitionLanguages[model.rawValue] = model.languages.filter(checked.contains)
+        recognitionLanguageRoles = true
+        return true
+    }
+}
+
+/// From the checkboxes of 0.8.1 and older to a primary and a second language (R61).
+public enum RecognitionLanguageMigration {
+    /// Primary: Russian when it is checked and preferred (Russian interface, or a history mostly in Cyrillic), else
+    /// the first checked language; second: the next checked one. Nothing checked = every language, as before.
+    public static func roles(checked: [String], of model: SpeechModel, preferRussian: Bool) -> [String] {
+        let enabled = checked.isEmpty ? model.languages : model.languages.filter(checked.contains)
+        guard let first = enabled.first else { return [] }
+        let primary = preferRussian && enabled.contains("ru") ? "ru" : first
+        return [primary] + enabled.filter { $0 != primary }.prefix(1)
+    }
+
+    /// The dictations' Cyrillic letters outnumber their Latin ones.
+    public static func mostlyCyrillic(_ texts: [String]) -> Bool {
+        var cyrillic = 0
+        var latin = 0
+        for text in texts {
+            for scalar in text.unicodeScalars where scalar.properties.isAlphabetic {
+                if (0x0400...0x04FF).contains(scalar.value) { cyrillic += 1 } else if scalar.isASCII { latin += 1 }
+            }
+        }
+        return cyrillic > latin
+    }
+}
+
+/// How a piece of speech is recognized with a primary and a second language (R61, 0.8.2). The library, given both,
+/// takes the one it is surer of, and was often surer of English on Russian speech (short pieces, and long ones full of
+/// English terms: 12–15 s measured). Recognized in one language only, speech in another mostly gives no words at all
+/// (measured: ~80 % in both directions). So the primary language is used, and the second one only when the primary
+/// heard (almost) nothing; the second wins only when it heard more.
+public enum PrimaryLanguage {
+    /// Fewer words than this per second of audio: the primary language heard (almost) nothing.
+    static let minWordsPerSecond = 1.0 / 3
+
+    /// `transcribe`: recognizes the piece in one language (its code).
+    public static func recognize(seconds: Double, primary: String, secondary: String?,
+                                 transcribe: (String) async throws -> String) async throws -> String {
+        let first = try await transcribe(primary)
+        let heard = PolishGuard.words(first).count
+        guard let secondary, Double(heard) < seconds * minWordsPerSecond else { return first }
+        let second = try await transcribe(secondary)
+        return PolishGuard.words(second).count > heard ? second : first
     }
 }
 
@@ -57,5 +128,10 @@ public enum TinyASRLanguages {
     /// nil, nil = no limit: all of the model's languages, starting from its first.
     public static func arguments(_ codes: [String]) -> (langs: String?, startLang: String?) {
         codes.isEmpty ? (nil, nil) : (codes.joined(separator: ","), codes[0])
+    }
+
+    /// The live bar recognizes in the primary language only (R61): `codes` = primary first.
+    public static func liveArguments(_ codes: [String]) -> (langs: String?, startLang: String?) {
+        arguments(Array(codes.prefix(1)))
     }
 }
