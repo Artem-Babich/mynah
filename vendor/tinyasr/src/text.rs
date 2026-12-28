@@ -10,7 +10,8 @@ use crate::model::{LangInfo, Token, Units};
 /// A word with the times (s) of its first and last token; `tw`: of its last token with a letter or digit (the model
 /// often writes trailing punctuation only once it has heard the pause after it); `lp`: log-probability of the last
 /// token; `ts`: each token's byte offset in `w` and time (for units inside a word, [`units`]); `join`: no space before
-/// it (a unit inside a word).
+/// it (a unit inside a word); `lps` (Mynah patch, PATCHES.md): the non-blank log-probabilities (`Token::nb`) of its
+/// tokens with a letter or digit, else of all its tokens, for [`W::conf`]; `alnum`: one of them had a letter or digit.
 #[derive(Clone, Debug, Default)]
 pub struct W {
     pub w: String,
@@ -20,6 +21,28 @@ pub struct W {
     pub lp: f32,
     pub ts: Vec<(usize, f64)>,
     pub join: bool,
+    pub lps: Vec<f32>,
+    pub alnum: bool,
+}
+
+impl W {
+    /// Mynah patch (PATCHES.md): how sure the recognizer is of the word, 0..1: the probability of its least sure
+    /// token with a letter or digit (of any token for a word of punctuation only); 1 for a word without tokens.
+    pub fn conf(&self) -> f32 {
+        crate::kernels::exp(self.lps.iter().copied().fold(0.0f32, f32::min))
+    }
+
+    /// One more token of the word: its log-probability counts if it has a letter or digit, or while none had.
+    fn add_lp(&mut self, piece: &str, lp: f32) {
+        let alnum = piece.chars().any(char::is_alphanumeric);
+        if alnum && !self.alnum {
+            self.lps.clear();
+            self.alnum = true;
+        }
+        if alnum || !self.alnum {
+            self.lps.push(lp);
+        }
+    }
 }
 
 /// The model's end-of-utterance token (v5.6): not text.
@@ -40,8 +63,13 @@ pub fn words(pieces: &[String], tk: &[Token], t0: f64) -> Vec<W> {
                     last.tw = t;
                 }
                 last.lp = k.logp;
+                last.add_lp(p, k.nb);
             }
-            _ => out.push(W { w: p.replace('▁', ""), t, te: t, tw: t, lp: k.logp, ts: alloc::vec![(0, t)], join: false }),
+            _ => {
+                let mut w = W { w: p.replace('▁', ""), t, te: t, tw: t, lp: k.logp, ts: alloc::vec![(0, t)], ..W::default() };
+                w.add_lp(p, k.nb);
+                out.push(w);
+            }
         }
     }
     out.retain(|w| !w.w.is_empty());
@@ -124,7 +152,7 @@ fn khmer_units(ws: Vec<W>) -> Vec<W> {
             let (b0, b1) = (ch[x].0, ch[y - 1].0);
             let end = if y < ch.len() { ch[y].0 } else { w.w.len() };
             let (t, te) = (time(b0), time(b1));
-            out.push(W { w: w.w[b0..end].into(), t, te, tw: te, lp: w.lp, ts: alloc::vec![(0, t)], join: k > 0 || w.join });
+            out.push(W { w: w.w[b0..end].into(), t, te, tw: te, lp: w.lp, ts: alloc::vec![(0, t)], join: k > 0 || w.join, lps: w.lps.clone(), alnum: w.alnum });
         }
     }
     out
@@ -160,7 +188,7 @@ fn char_units(w: W, out: &mut Vec<W>) {
         let (b0, b1) = (ch[x].0, ch[y - 1].0);
         let end = if y < ch.len() { ch[y].0 } else { w.w.len() };
         let (t, te) = (time(b0), time(b1));
-        out.push(W { w: w.w[b0..end].into(), t, te, tw: te, lp: w.lp, ts: alloc::vec![(0, t)], join: k > 0 || w.join });
+        out.push(W { w: w.w[b0..end].into(), t, te, tw: te, lp: w.lp, ts: alloc::vec![(0, t)], join: k > 0 || w.join, lps: w.lps.clone(), alnum: w.alnum });
     }
 }
 
@@ -321,6 +349,20 @@ mod tests {
     fn bq(s: &str) -> String {
         let ws = s.split(' ').map(|w| W { w: w.into(), ..W::default() }).collect();
         balance_quotes(ws).iter().map(|w| w.w.as_str()).collect::<Vec<_>>().join(" ")
+    }
+
+    /// Mynah patch (PATCHES.md): a word's confidence is the probability of its least sure token with a letter or
+    /// digit (punctuation the model is unsure of is not a misheard word); a word of punctuation only: of its tokens.
+    #[test]
+    fn word_confidence() {
+        let pieces: Vec<String> = ["<blk>", "▁шорт", "кот", ",", "▁да", "▁?"].iter().map(|s| String::from(*s)).collect();
+        let tk = |id: u32, p: f32| Token { id, frame: id, logp: p.ln(), nb: p.ln() };
+        let ws = words(&pieces, &[tk(1, 0.9), tk(2, 0.3), tk(3, 0.1), tk(4, 0.95), tk(5, 0.5)], 0.0);
+        assert_eq!(ws.iter().map(|w| w.w.as_str()).collect::<Vec<_>>(), ["шорткот,", "да", "?"]);
+        let conf: Vec<f32> = ws.iter().map(W::conf).collect();
+        assert!((conf[0] - 0.3).abs() < 1e-4, "{conf:?}");
+        assert!((conf[1] - 0.95).abs() < 1e-4, "{conf:?}");
+        assert!((conf[2] - 0.5).abs() < 1e-4, "{conf:?}");
     }
 
     #[test]

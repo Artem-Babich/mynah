@@ -84,13 +84,15 @@ fn allowed(m: &Models, langs: &[&str]) -> Vec<usize> {
 }
 
 /// A recognized word: its text (with punctuation) and times (s from the start of the audio). `join`: written without a
-/// space before it (Khmer: a word is cut into syllables, Chinese into characters, each with its own times).
+/// space before it (Khmer: a word is cut into syllables, Chinese into characters, each with its own times). `conf`
+/// (Mynah patch, PATCHES.md): how sure the recognizer is of it, 0..1 (`text::W::conf`; 1 for a line break).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Word {
     pub text: String,
     pub start: f32,
     pub end: f32,
     pub join: bool,
+    pub conf: f32,
 }
 
 /// What recognition reports, in order.
