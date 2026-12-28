@@ -372,15 +372,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             prepare: { raw in
                 TranscriptCleaner.clean(raw).flatMap { TranscriptCleaner.clean(VocabularyReplacer.apply($0, replacements)) }
             },
-            polish: { [controller = polish] text in
+            contextualPolish: { [controller = polish] text, dictation in
                 let enabled = await controller.state == .ready
                 let context = gate.context  // "" after a stop that came before the context was evaluated
                 return await PolishStep.run(
                     text, enabled: enabled, protected: replacements.map(\.to), allowStyleChanges: style.allowStyleChanges,
-                    context: context,
+                    context: context, dictation: dictation,
                     onLanguageChange: { Log.info("polish rejected: the language changed, \(text.count) chars pasted as recognized") }
                 ) {
-                    try await polisher.polish($0, style: style, context: context)
+                    try await polisher.polish($0, style: style, context: context, dictation: dictation)
                 }
             })
         pipeline.onProgress = { [weak self] committed, _ in
@@ -404,10 +404,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let polisher = polish.polisher
             let style = settings.polishStyle
             let context = polishContext.text  // live passes end at stop, so they may wait for the evaluation
+            // This dictation's polished text so far (0.8.3), the same the pipeline's next pass gets: the passes share
+            // the model's cache.
             livePolish = LivePolishLoop(
                 protected: replacements.map(\.to),
                 allowStyleChanges: style.allowStyleChanges, context: context,
-                polish: { try await polisher.polish($0, style: style, context: context) },
+                dictation: { [weak self] in self?.pipeline?.dictationContext() ?? "" },
+                polish: { try await polisher.polish($0, style: style, context: context, dictation: $1) },
                 show: { [weak self] tail in self?.showBar(tail) },
                 busy: { [weak self] running in
                     self?.overlay.state.polishing = running

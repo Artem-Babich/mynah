@@ -56,7 +56,8 @@ public final class LivePolishLoop {
     private let protected: [String]
     private let allowStyleChanges: Bool
     private let context: String
-    private let polish: @Sendable (String) async throws -> String?
+    private let dictation: () -> String
+    private let polish: @Sendable (String, String) async throws -> String?
     private let show: (String) -> Void
     private let busy: (Bool) -> Void
     private var latest = ""
@@ -68,15 +69,26 @@ public final class LivePolishLoop {
 
     /// `protected`: the Dictionary's terms (R31), kept as they are. `allowStyleChanges`: the restyled guard and display.
     /// `context`: the earlier text in the same window the model is given (R60), for the guard.
+    public convenience init(interval: Duration = .seconds(2), timeout: Duration = PolishStep.defaultTimeout,
+                            protected: [String] = [], allowStyleChanges: Bool = false, context: String = "",
+                            polish: @escaping @Sendable (String) async throws -> String?,
+                            show: @escaping (String) -> Void, busy: @escaping (Bool) -> Void = { _ in }) {
+        self.init(interval: interval, timeout: timeout, protected: protected, allowStyleChanges: allowStyleChanges,
+                  context: context, dictation: { "" }, polish: { text, _ in try await polish(text) }, show: show, busy: busy)
+    }
+
+    /// `dictation` (0.8.3): this dictation's text polished so far, read when a pass starts; `polish` gets it with the
+    /// text, and the guard rejects a pass that copies it.
     public init(interval: Duration = .seconds(2), timeout: Duration = PolishStep.defaultTimeout, protected: [String] = [],
-                allowStyleChanges: Bool = false, context: String = "",
-                polish: @escaping @Sendable (String) async throws -> String?,
+                allowStyleChanges: Bool = false, context: String = "", dictation: @escaping () -> String,
+                polish: @escaping @Sendable (String, String) async throws -> String?,
                 show: @escaping (String) -> Void, busy: @escaping (Bool) -> Void = { _ in }) {
         self.interval = interval
         self.timeout = timeout
         self.protected = protected
         self.allowStyleChanges = allowStyleChanges
         self.context = context
+        self.dictation = dictation
         self.polish = polish
         self.show = show
         self.busy = busy
@@ -135,21 +147,24 @@ public final class LivePolishLoop {
         lastStart = .now
         busy(true)
         let (polish, timeout, protected, allowStyleChanges, context) = (polish, timeout, protected, allowStyleChanges, context)
+        let dictation = dictation()
         running = Task { [weak self] in
             let result = await PolishStep.run(input, enabled: true, timeout: timeout, protected: protected,
-                                              allowStyleChanges: allowStyleChanges, context: context, polish: polish)
+                                              allowStyleChanges: allowStyleChanges, context: context, dictation: dictation) {
+                try await polish($0, dictation)
+            }
             guard !Task.isCancelled else { return }
-            self?.finish(input, result)
+            self?.finish(input, result, dictation: dictation)
         }
     }
 
-    private func finish(_ input: String, _ result: (text: String, outcome: PolishOutcome)) {
+    private func finish(_ input: String, _ result: (text: String, outcome: PolishOutcome), dictation: String) {
         running = nil
         busy(false)
         guard !stopped else { return }
         let path = result.outcome == .polished && !allowStyleChanges
             ? PolishGuard.alignment(original: input, polished: result.text, protected: protected,
-                                    context: PolishGuard.words(context).map(\.word)) : nil
+                                    context: PolishGuard.words(context + " " + dictation).map(\.word)) : nil
         done = Pass(input: input, text: result.text, outcome: result.outcome, path: path)
         show(display())
         schedule()

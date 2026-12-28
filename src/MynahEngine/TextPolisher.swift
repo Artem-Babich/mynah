@@ -35,6 +35,11 @@ public actor TextPolisher {
     /// The prompt prefix now in the KV cache (positions 0..<count).
     private var cached: [llama_token] = []
     private var cachedText = ""
+    /// The latest answers, newest first: guesses for an answer that writes a sentence again (`DraftLookup`).
+    private var recentAnswers: [[llama_token]] = []
+    private static let recentAnswerCount = 4
+    /// Tokens guessed per step: a step of 9 tokens costs about as much as one on the GPU.
+    private static let draftTokens = 8
     private static let contextTokens: UInt32 = 2048
     private static let batchTokens: UInt32 = 1024
     private static let warmStep = 32
@@ -104,7 +109,7 @@ public actor TextPolisher {
         if let sampler { llama_sampler_free(sampler) }
         if let context { llama_free(context) }
         if let model { llama_model_free(model) }
-        (sampler, context, model, cached, cachedText) = (nil, nil, nil, [], "")
+        (sampler, context, model, cached, cachedText, recentAnswers) = (nil, nil, nil, [], "", [])
     }
 
     /// Puts `prefix` into the KV cache, keeping the tokens it shares with the cached one (the frame before the
@@ -146,12 +151,14 @@ public actor TextPolisher {
 
     /// The model's correction of `text` in `style`, or nil when the model is not loaded. Stops early when the task
     /// is cancelled (the polish time limit, `PolishStep`). An answer longer than `PolishPrompt.maxOutputTokens` is
-    /// not used (`.outputLimit`: the dictation is pasted as recognized). `context`: the earlier text in the window (R60),
-    /// left out when the dictation would not fit with it.
-    public func polish(_ text: String, style: PolishStyle = .default, context earlier: String = "") throws -> String? {
+    /// not used (`.outputLimit`: the dictation is pasted as recognized). `context`: the earlier text in the window (R60);
+    /// `dictation`: this dictation's text polished so far (0.8.3). When the text would not fit with them, the
+    /// dictation's text is left out first, then the window's.
+    public func polish(_ text: String, style: PolishStyle = .default, context earlier: String = "",
+                       dictation: String = "") throws -> String? {
         guard let context, let model, let sampler else { return nil }
         let vocab = llama_model_get_vocab(model)
-        let parts = PolishPrompt.parts(text, style: style, context: earlier)
+        let parts = PolishPrompt.parts(text, style: style, context: earlier, dictation: dictation)
         let transcript = tokenize(parts.transcript, special: false)
         let input = tokenize(parts.open, special: true) + transcript + tokenize(parts.close, special: true)
         let maxOutput = Int32(PolishPrompt.maxOutputTokens(transcriptTokens: transcript.count,
@@ -159,24 +166,43 @@ public actor TextPolisher {
         try usePrefix(parts.prefix)
         let prefixTokens = Int32(cached.count)
         guard prefixTokens + Int32(input.count) + maxOutput <= Int32(Self.contextTokens) else {
+            if !dictation.isEmpty { return try polish(text, style: style, context: earlier) }
             if !earlier.isEmpty { return try polish(text, style: style, context: "") }
             throw PolishError.tooLong
         }
 
-        llama_memory_seq_rm(llama_get_memory(context), 0, prefixTokens, -1)  // keep only the shared prefix
+        let memory = llama_get_memory(context)
+        llama_memory_seq_rm(memory, 0, prefixTokens, -1)  // keep only the shared prefix
         llama_sampler_reset(sampler)
         try decode(input, at: prefixTokens)
         var position = prefixTokens + Int32(input.count)
-        var bytes: [UInt8] = []
-        for _ in 0..<maxOutput {
+        // Prompt lookup (0.8.3, `DraftLookup`): the tokens the answer probably goes on with, guessed from the
+        // transcript and the recent answers, are evaluated with the last token in one step; the model's own (greedy)
+        // pick after each is kept while it agrees with the guess, so the answer is the model's, written faster.
+        let sources = [transcript] + recentAnswers
+        var output: [llama_token] = []
+        var next = llama_sampler_sample(sampler, context, -1)
+        while true {
             try Task.checkCancellation()
-            let token = llama_sampler_sample(sampler, context, -1)
-            if llama_vocab_is_eog(vocab, token) { return String(decoding: bytes, as: UTF8.self) }
-            bytes += piece(token, vocab)
-            try decode([token], at: position)
-            position += 1
+            if llama_vocab_is_eog(vocab, next) {
+                recentAnswers = Array(([output] + recentAnswers).prefix(Self.recentAnswerCount))
+                return String(decoding: output.flatMap { piece($0, vocab) }, as: UTF8.self)
+            }
+            output.append(next)
+            guard output.count < maxOutput else { throw PolishError.outputLimit }
+            let draft = DraftLookup.draft(after: output, in: sources,
+                                          limit: min(Self.draftTokens, Int(maxOutput) - 1 - output.count))
+            try decode([next] + draft, at: position, allLogits: true)
+            var agreed = 0
+            next = llama_sampler_sample(sampler, context, 0)
+            while agreed < draft.count, next == draft[agreed] {
+                output.append(next)
+                agreed += 1
+                next = llama_sampler_sample(sampler, context, Int32(agreed))
+            }
+            position += Int32(1 + agreed)
+            if agreed < draft.count { llama_memory_seq_rm(memory, 0, position, -1) }  // the guesses it did not agree with
         }
-        throw PolishError.outputLimit
     }
 
     private func tokenize(_ text: String, special: Bool) -> [llama_token] {
@@ -202,8 +228,9 @@ public actor TextPolisher {
         return buffer.prefix(Int(max(0, n))).map { UInt8(bitPattern: $0) }
     }
 
-    /// Evaluates `tokens` at consecutive positions from `start`, in batches; logits only for the last one.
-    private func decode(_ tokens: [llama_token], at start: Int32) throws {
+    /// Evaluates `tokens` at consecutive positions from `start`, in batches; logits only for the last one, or for every
+    /// one (`allLogits`: a guess being checked, at most one batch).
+    private func decode(_ tokens: [llama_token], at start: Int32, allLogits: Bool = false) throws {
         guard let context, !tokens.isEmpty else { return }
         let batch = llama_batch_ext_init(context)
         defer { llama_batch_ext_free(batch) }
@@ -215,6 +242,7 @@ public actor TextPolisher {
                 let index = llama_batch_ext_add_token(batch, 0, tokens[i])
                 var pos = start + Int32(i)
                 llama_batch_ext_set_pos(batch, index, &pos)
+                if allLogits { llama_batch_ext_set_output_logits(batch, index, true) }
             }
             llama_batch_ext_set_output_logits(batch, Int32(end - offset - 1), end == tokens.count)
             let code = llama_process(context, LLAMA_PROCESS_TYPE_DECODE, batch)
@@ -233,7 +261,8 @@ public actor TextPolisher {
     public func prepare(progress: (@Sendable (Double) -> Void)?) async throws { throw PolishError.unsupported }
     public func unload() {}
     public func warm(_ style: PolishStyle, context: String = "") throws {}
-    public func polish(_ text: String, style: PolishStyle = .default, context: String = "") throws -> String? { nil }
+    public func polish(_ text: String, style: PolishStyle = .default, context: String = "",
+                       dictation: String = "") throws -> String? { nil }
     #endif
 }
 
