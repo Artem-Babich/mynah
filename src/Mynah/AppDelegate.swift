@@ -505,6 +505,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let samples = recorder.stop()
         let pipeline = pipeline
         self.pipeline = nil
+        let liveText = streamText  // what the live bar heard, for the log (0.8.6)
         releaseMedia()
         endLivePreview()
         unregisterRecordingHotkeys()
@@ -528,13 +529,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         status = .transcribing
         Task {
             await transcribe(pipeline, samples, duration: duration, send: send, targetApp: targetApp, windowTitle: windowTitle,
-                             context: context, stoppedAt: stoppedAt)
+                             context: context, stoppedAt: stoppedAt, liveText: liveText)
         }
     }
 
     private func transcribe(
         _ pipeline: DictationPipeline, _ samples: [Float], duration: TimeInterval, send: Bool,
-        targetApp: NSRunningApplication?, windowTitle: String?, context: PolishContext, stoppedAt: Date
+        targetApp: NSRunningApplication?, windowTitle: String?, context: PolishContext, stoppedAt: Date, liveText: String
     ) async {
         overlay.state.recognizing = true
         defer { overlay.state.recognizing = false }
@@ -557,6 +558,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             result.tailSeconds, result.tailWords,
             result.piecesBeforeStop, result.fallback ? ", one-pass fallback" : "", result.outcome.rawValue, result.polishSeconds,
             result.reusedChars, result.newChars, livePolishPasses, context.logDescription))
+        // What was in flight at the stop and what each piece gave, without the text (0.8.6: to trace a lost phrase).
+        Log.info("stop: " + result.diagnostics(
+            liveWordsAfterPieces: pipeline.liveWordsAfterPieces(in: liveText, restWords: result.tailWords)))
         overlay.hide()
         guard !result.text.isEmpty else {
             status = .ready
