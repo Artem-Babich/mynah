@@ -858,3 +858,116 @@ struct RollingPolishTests {
         #expect(result.text == "P(\(first)) P(\(fragment))")
     }
 }
+
+// User story (0.8.6): I finish a phrase and press ⌥W at once, while Mynah is still recognizing it — the last piece is
+// being recognized, or the phrase has not become a piece yet. Its text is pasted all the same: the stop waits for the
+// piece in flight and recognizes the rest after it. The log says, without the text, what was in flight at the stop,
+// what each piece and the rest gave, and warns when the live bar heard words the rest did not give, so a lost phrase
+// can be traced.
+
+/// Holds the first recognition after `hold()` until `open()`: the piece is still being recognized when the stop comes;
+/// the rest after it is recognized at once.
+private actor HeldRecognizer {
+    let inner: FakeRecognizer
+    private var holding = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    init(_ inner: FakeRecognizer) { self.inner = inner }
+
+    func transcribe(_ samples: [Float]) async throws -> String {
+        if holding {
+            holding = false
+            await withCheckedContinuation { waiting.append($0) }
+        }
+        return try await inner.transcribe(samples)
+    }
+
+    func hold() { holding = true }
+
+    func open() {
+        holding = false
+        waiting.forEach { $0.resume() }
+        waiting = []
+    }
+}
+
+extension DictationPipelineTests {
+    @Test("when ⌥W comes while the last piece is still being recognized, the stop waits for it and its text is pasted")
+    func stopWhileLastPieceRecognized() async throws {
+        let recognizer = HeldRecognizer(FakeRecognizer(["The first sentence is here.", "Start the print now."]))
+        let polisher = FakePolisher()
+        let p = DictationPipeline(transcribe: { try await recognizer.transcribe($0) },
+                                  prepare: { TranscriptCleaner.clean($0) }, polish: { await polisher.polish($0) })
+        let first = speech(2, word: 0) + silence(1)
+        await feed(p, first)
+        await recognizer.hold()
+        // The second phrase, then the pause that closes it as a piece; ⌥W 0.1 s after the cut, its recognition held.
+        let audio = first + speech(2, word: 1) + silence(0.8)
+        p.append(Array(audio[first.count...]))
+        let stop = Task { try await p.finish(audio) }
+        try await Task.sleep(for: .milliseconds(100))  // the stop has started and waits for the piece
+        await recognizer.open()
+        let result = try await stop.value
+        #expect(result.text == "P(The first sentence is here.) P(Start the print now.)")
+        #expect(result.inFlightAtStop == 1)
+        #expect(!result.lookAheadAtStop)
+        #expect(result.pieceReports.map(\.words) == [5, 4])
+        #expect(result.pieceReports.map(\.beforeStop) == [true, false])
+        #expect(!result.fallback)
+    }
+
+    @Test("when ⌥W comes right after a phrase too short to close a piece, the phrase is recognized at stop as the rest")
+    func stopRightAfterPhraseNotYetAPiece() async throws {
+        let recognizer = FakeRecognizer(["The first sentence is here.", "The plastic is the same."])
+        let polisher = FakePolisher()
+        let p = pipeline(recognizer, polisher)
+        // A 0.7 s pause closes the first piece; the last phrase (1.5 s) is followed by the stop after 0.05 s.
+        let audio = speech(2, word: 0) + silence(0.7) + speech(1.5, word: 1) + silence(0.05)
+        await feed(p, audio)
+        let result = try await p.finish(audio)
+        #expect(result.text == "P(The first sentence is here.) P(The plastic is the same.)")
+        #expect(result.inFlightAtStop == 0)
+        #expect(result.tailHeard)
+        #expect(result.tailWords == 5)
+        #expect(result.tailSeconds > 1.8 && result.tailSeconds < 2)
+    }
+
+    @Test("the stop's log line gives each piece's start, length, words and recognition time, and what was in flight, without the text")
+    func stopDiagnostics() async throws {
+        let recognizer = FakeRecognizer(["The first sentence is here.", "Then the second."])
+        let p = pipeline(recognizer, FakePolisher())
+        let audio = speech(2, word: 0) + silence(1) + speech(1.5, word: 1) + silence(0.05)
+        await feed(p, audio)
+        let result = try await p.finish(audio)
+        let line = result.diagnostics(liveWordsAfterPieces: 3)
+        #expect(line.hasPrefix("pieces: 0.0+2.3s 5 words "))
+        #expect(line.contains("in flight at stop: 0 pieces"))
+        #expect(line.contains(String(format: "rest %.1fs heard speech, 3 words", result.tailSeconds)))
+        #expect(line.contains("live bar after the pieces: 3 words"))
+        #expect(!line.contains("first") && !line.contains("second"))
+        #expect(!line.contains("⚠️"))
+    }
+
+    @Test("when the live bar heard words after the pieces but the rest at stop gave none, the log warns that the phrase may be lost")
+    func lostRestWarning() async throws {
+        let recognizer = FakeRecognizer(["The first sentence is here."])  // hears nothing in the rest
+        let p = pipeline(recognizer, FakePolisher())
+        let audio = speech(2, word: 0) + silence(1) + speech(1.5, word: 1) + silence(0.05)
+        await feed(p, audio)
+        let result = try await p.finish(audio)
+        #expect(result.tailWords == 0)
+        #expect(result.diagnostics(liveWordsAfterPieces: 3).contains("⚠️ the live bar heard 3 words after the pieces, the rest gave 0"))
+        #expect(!result.diagnostics(liveWordsAfterPieces: 0).contains("⚠️"))
+    }
+
+    @Test("the words the live bar heard after the pieces are counted from its text, the rest at stop not taken as a piece")
+    func liveWordsAfterPieces() async throws {
+        let recognizer = FakeRecognizer(["The first sentence is here.", "Then the second."])
+        let p = pipeline(recognizer, FakePolisher())
+        let audio = speech(2, word: 0) + silence(1) + speech(1.5, word: 1) + silence(0.05)
+        await feed(p, audio)
+        let result = try await p.finish(audio)
+        let stream = "The first sentence is here then the second one"
+        #expect(p.liveWordsAfterPieces(in: stream, restWords: result.tailWords) == 4)
+    }
+}

@@ -111,6 +111,43 @@ public final class DictationPipeline {
         /// Seconds of audio after the last piece recognized at stop, and the words recognized in it (0.8.1).
         public var tailSeconds: Double = 0
         public var tailWords = 0
+        /// For the log (0.8.6), so a lost phrase can be traced: pieces closed but not recognized yet when the stop came,
+        /// whether a look-ahead was being recognized then, the audio the recorder had not handed over yet (s), each
+        /// piece, and whether the pause detector heard speech in the rest.
+        public var inFlightAtStop = 0
+        public var lookAheadAtStop = false
+        public var unfedAtStop: Double = 0
+        public var pieceReports: [PieceReport] = []
+        public var tailHeard = false
+
+        /// One log line without the text: each piece, what was in flight at the stop, the rest; a warning when the live
+        /// bar heard words after the pieces (`liveWordsAfterPieces`) and the rest gave none.
+        public func diagnostics(liveWordsAfterPieces: Int) -> String {
+            let pieces = pieceReports.map {
+                String(format: "%.1f+%.1fs %d words %.2fs%@", $0.start, $0.seconds, $0.words, $0.recognition,
+                       $0.beforeStop ? "" : " (after stop)")
+            }
+            var line = "pieces: " + (pieces.isEmpty ? "none" : pieces.joined(separator: ", "))
+                + String(format: "; in flight at stop: %d pieces, look-ahead %@, audio not handed over %.2fs",
+                         inFlightAtStop, lookAheadAtStop ? "yes" : "no", unfedAtStop)
+                + String(format: "; rest %.1fs %@, %d words", tailSeconds, tailHeard ? "heard speech" : "no speech heard",
+                         tailWords)
+                + "; live bar after the pieces: \(liveWordsAfterPieces) words"
+            if !fallback, tailWords == 0, liveWordsAfterPieces > 0 {
+                line += "; ⚠️ the live bar heard \(liveWordsAfterPieces) words after the pieces, the rest gave 0"
+            }
+            return line
+        }
+    }
+
+    /// A piece recognized (0.8.6, for the log): where it starts and how long it is (s), the words it gave, the seconds
+    /// its recognition took, and whether it was recognized before the stop.
+    public struct PieceReport: Sendable, Equatable {
+        public var start: Double
+        public var seconds: Double
+        public var words: Int
+        public var recognition: Double
+        public var beforeStop: Bool
     }
 
     public typealias Transcribe = @Sendable ([Float]) async throws -> String
@@ -160,6 +197,10 @@ public final class DictationPipeline {
     private var shortPausesSeen = 0
     private var lastLookAhead = -lookAheadSpacing
     private var pieces = 0
+    /// Pieces closed so far, look-aheads not done yet, and each piece recognized (0.8.6, for the log).
+    private var piecesClosed = 0
+    private var lookAheads = 0
+    private var pieceReports: [PieceReport] = []
     private var pending = ""
     private var units: [Unit] = []
     /// The first unit of the context of this dictation (`dictationContext`).
@@ -227,6 +268,12 @@ public final class DictationPipeline {
         }
     }
 
+    /// The live stream's words after the words of the pieces (not the `restWords` of the rest at stop), for the log
+    /// (0.8.6): the live bar heard them; the pieces or the rest should have given them.
+    public func liveWordsAfterPieces(in stream: String, restWords: Int) -> Int {
+        PolishGuard.words(LiveTranscript.tail(afterWords: Array(recognizedWords.dropLast(restWords)), in: stream)).count
+    }
+
     /// Waits for the pieces recognized and polished so far (tests, CLI).
     public func idle() async {
         await sttChain?.value
@@ -248,6 +295,9 @@ public final class DictationPipeline {
     /// Recording stopped; `all` is every sample recorded. Recognizes and polishes what is left and returns the text.
     /// Throws only when the one-pass fallback fails to recognize the recording.
     public func finish(_ all: [Float]) async throws -> Result {
+        let inFlight = piecesClosed - pieces
+        let lookAhead = lookAheads > 0
+        let unfed = Double(max(0, all.count - fed)) / 16_000
         if all.count > fed { append(Array(all[fed...])) }
         stopped = true
         let speechEnd = segmenter.speechEnd
@@ -292,7 +342,9 @@ public final class DictationPipeline {
             reusedChars: units.filter(\.beforeStop).reduce(0) { $0 + $1.text.count },
             newChars: units.filter { !$0.beforeStop }.reduce(0) { $0 + $1.text.count },
             trimmed: trimmed, sttSeconds: sttSeconds, polishSeconds: Date().timeIntervalSince(t1), piecesBeforeStop: pieces,
-            fallback: fallback, sttWait: sttWait, polishWait: polishWait, tailSeconds: tailSeconds, tailWords: tailWords)
+            fallback: fallback, sttWait: sttWait, polishWait: polishWait, tailSeconds: tailSeconds, tailWords: tailWords,
+            inFlightAtStop: inFlight, lookAheadAtStop: lookAhead, unfedAtStop: unfed, pieceReports: pieceReports,
+            tailHeard: heardAfterCut)
     }
 
     /// `next` clearly goes on with the sentence `previous`: `previous` is unfinished or trailed off, or `next` starts in
@@ -333,13 +385,20 @@ public final class DictationPipeline {
         let audio = Self.padded(buffer[range])
         let previous = sttChain
         let recognize = recognize
+        piecesClosed += 1
         sttChain = Task { [weak self] in
             await previous?.value
             guard let self, !self.failed, !Task.isCancelled else { return }
             do {
+                let t0 = Date()
                 let raw = self.heard(try await recognize(audio))
+                let words = self.recognizedWords.count
                 self.pieces += 1
                 self.recognized(raw)
+                self.pieceReports.append(PieceReport(
+                    start: Double(range.lowerBound) / 16_000, seconds: Double(range.count) / 16_000,
+                    words: self.recognizedWords.count - words, recognition: Date().timeIntervalSince(t0),
+                    beforeStop: !self.stopped))
                 self.progress()
             } catch {
                 self.failed = true
@@ -352,8 +411,10 @@ public final class DictationPipeline {
         let audio = Self.padded(buffer[range])
         let previous = sttChain
         let recognize = recognize
+        lookAheads += 1
         sttChain = Task { [weak self] in
             await previous?.value
+            defer { self?.lookAheads -= 1 }
             guard let self, !self.failed, !self.stopped, !Task.isCancelled,
                   let recognition = try? await recognize(audio), let text = self.prepare(self.heard(recognition)).map(Self.joinPauses)
             else { return }
