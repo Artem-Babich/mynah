@@ -7,7 +7,7 @@
 // version as soon as it is idle. Idle means: no recording, recognition, polish or paste is going on, no model is
 // downloading and no Mynah window (Settings, Welcome) is open; and it stayed so for a few seconds, so a dictation I
 // start right after the previous one is never cut. If I am dictating, it waits for the dictation to end. While the
-// update installs itself there is no dot, and the menu says «⬆︎ Installing … soon…» (0.8.7, was: no update item;
+// update installs itself there is no dot, and the menu says «⬆︎ … will install automatically…» (0.8.7, was: no update item;
 // see UpdateMenuItemTests); if the install fails, the dot and «⬆︎ Update to …» come back
 // (so I can install by hand) and the error goes to the log. My settings and history are files, so nothing is lost
 // across the relaunch. Turning the switch off while an update waits brings the dot and the item back.

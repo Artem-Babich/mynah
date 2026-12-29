@@ -433,7 +433,7 @@ private struct MenuMock: View {
             ForEach(items.indices, id: \.self) { i in row(items[i]) }
         }
         .padding(.vertical, 5)
-        .frame(width: 300)
+        .frame(width: 330)  // NSMenu grows to its widest item; 330 fits the longest update item (0.8.7)
         .background(RoundedRectangle(cornerRadius: 8).fill(Color(white: scheme == .dark ? 0.17 : 0.96)))
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(scheme == .dark ? Color.white.opacity(0.18) : Color.black.opacity(0.12)))
         .shadow(color: .black.opacity(0.18), radius: 10, y: 4)

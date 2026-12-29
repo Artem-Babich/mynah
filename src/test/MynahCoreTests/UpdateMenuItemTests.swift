@@ -4,8 +4,8 @@
 // install failed), that very item says so: «⬆︎ Update to 0.8.7…» («⬆︎ Обновить до 0.8.7…»), in bold and in the
 // system accent colour, and clicking it opens Sparkle's window for that version. There is no second update item
 // under the status any more; the dot on the icon stays. With «Install updates automatically» on, a downloaded update
-// that waits for Mynah to be idle shows there too, honestly: «⬆︎ Installing 0.8.7 soon…» («⬆︎ Скоро установится
-// 0.8.7…»), still with no dot; clicking it opens Sparkle's window, which offers to install it right away. With no
+// that waits for Mynah to be idle shows there too, honestly: «⬆︎ 0.8.7 will install automatically…» («⬆︎ 0.8.7
+// установится автоматически…»), still with no dot; clicking it opens Sparkle's window, which offers to install it right away. With no
 // update known the item is the plain «Check for Updates…», as before.
 
 import Testing
@@ -48,7 +48,7 @@ struct UpdateMenuItemTests {
         #expect(StatusMenu.Action.update.title(.ru, version: "0.8.7") == "⬆︎ Обновить до 0.8.7…")
     }
 
-    @Test("a downloaded update waiting to install itself shows «⬆︎ Installing 0.8.7 soon…» in place of «Check for Updates…»",
+    @Test("a downloaded update waiting to install itself shows «⬆︎ 0.8.7 will install automatically…» in place of «Check for Updates…»",
           arguments: AppLanguage.allCases)
     func installsSoonReplacesCheck(_ lang: AppLanguage) {
         let input = StatusMenu.Input(status: "Ready", recent: ["Hello"], installingUpdate: "0.8.7")
@@ -56,10 +56,10 @@ struct UpdateMenuItemTests {
         #expect(StatusMenu.items(input, lang)[1] == .separator, "nothing extra under the status")
     }
 
-    @Test("the waiting update reads «⬆︎ Installing 0.8.7 soon…» in English and «⬆︎ Скоро установится 0.8.7…» in Russian")
+    @Test("the waiting update reads «⬆︎ 0.8.7 will install automatically…» in English and «⬆︎ 0.8.7 установится автоматически…» in Russian")
     func installsSoonTitle() {
-        #expect(StatusMenu.Action.updateInstallsSoon.title(.en, version: "0.8.7") == "⬆︎ Installing 0.8.7 soon…")
-        #expect(StatusMenu.Action.updateInstallsSoon.title(.ru, version: "0.8.7") == "⬆︎ Скоро установится 0.8.7…")
+        #expect(StatusMenu.Action.updateInstallsSoon.title(.en, version: "0.8.7") == "⬆︎ 0.8.7 will install automatically…")
+        #expect(StatusMenu.Action.updateInstallsSoon.title(.ru, version: "0.8.7") == "⬆︎ 0.8.7 установится автоматически…")
     }
 
     @Test("only the two update items are highlighted (bold, accent colour); «Check for Updates…» and the rest are plain")
@@ -85,7 +85,7 @@ struct UpdateMenuItemTests {
         #expect(!notice.showsDot)
     }
 
-    @Test("when the automatic install fails, the menu goes back from «Installing soon» to «⬆︎ Update to 0.8.7…»")
+    @Test("when the automatic install fails, the menu goes back from «will install automatically» to «⬆︎ Update to 0.8.7…»")
     func failedInstallBackToUpdate() {
         var notice = UpdateNotice()
         notice.autoInstallPending(version: "0.8.7")
@@ -94,7 +94,7 @@ struct UpdateMenuItemTests {
         #expect(notice.version == "0.8.7")
     }
 
-    @Test("closing Sparkle's window for the waiting update keeps «Installing soon»: Mynah still installs it when idle")
+    @Test("closing Sparkle's window for the waiting update keeps «will install automatically»: Mynah still installs it when idle")
     func sessionEndKeepsWaitingUpdate() {
         var notice = UpdateNotice()
         notice.autoInstallPending(version: "0.8.7")

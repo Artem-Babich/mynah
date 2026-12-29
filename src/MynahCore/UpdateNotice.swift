@@ -12,7 +12,7 @@ public struct UpdateNotice: Equatable, Sendable {
     /// The version waiting for the user (nil: nothing to show).
     public private(set) var version: String?
     public var showsDot: Bool { version != nil }
-    /// The downloaded version waiting for Mynah to be idle to install itself (0.8.7): «⬆︎ Installing … soon…», no dot.
+    /// The downloaded version waiting for Mynah to be idle to install itself (0.8.7): «⬆︎ … will install automatically…», no dot.
     public private(set) var installing: String?
 
     public init() {}
@@ -32,7 +32,7 @@ public struct UpdateNotice: Equatable, Sendable {
 
 
     /// «Install updates automatically» (0.8.4): `version` was downloaded and installs itself when Mynah is idle, so
-    /// there is no dot (a dot from an earlier reminder for it goes away), and the menu says it installs soon.
+    /// there is no dot (a dot from an earlier reminder for it goes away), and the menu says it will install automatically.
     public mutating func autoInstallPending(version: String) {
         self.version = nil
         installing = version

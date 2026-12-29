@@ -25,7 +25,7 @@ public enum StatusMenu {
         /// automatic install failed (0.8.7, R54; 0.8.0: «⬆︎ Update available: …» under the status): opens Sparkle's
         /// standard window for it, like «Check for Updates…».
         case update
-        /// «⬆︎ Installing 0.8.7 soon…» in the same place while a downloaded update waits for Mynah to be idle to install
+        /// «⬆︎ 0.8.7 will install automatically…» in the same place while a downloaded update waits for Mynah to be idle to install
         /// itself («Install updates automatically», 0.8.7): opens Sparkle's window, which offers to install it now.
         case updateInstallsSoon
 
@@ -69,7 +69,7 @@ public enum StatusMenu {
         public var polishFailed: Bool
         /// The version a scheduled check found (UpdateNotice.version): «⬆︎ Update to …» (0.8.7).
         public var update: String?
-        /// The downloaded version waiting to install itself (UpdateNotice.installing): «⬆︎ Installing … soon…» (0.8.7).
+        /// The downloaded version waiting to install itself (UpdateNotice.installing): «⬆︎ … will install automatically…» (0.8.7).
         public var installingUpdate: String?
 
         public init(status: String, hotkeyWarning: String? = nil, recent: [String] = [], accessibilityTrusted: Bool = true,
