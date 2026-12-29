@@ -47,7 +47,7 @@ public enum L {
         case loadingModel, loadingModelPercent, ready, readyNoHotkey, tapOrHold, holdOnly, recording, transcribing
         case hotkeyTaken, historyEmpty, recentHeader
         case menuSettings, menuCheckForUpdates, menuGrantAccessibility, menuResetError, menuQuit
-        case menuPolishFailed, menuUpdateAvailable
+        case menuPolishFailed, menuUpdateAvailable, menuUpdateTo, menuUpdateInstallsSoon
         case errModel, errMicrophone, errNoAccessibility, errTranscription, errModelNotLoaded
         case errNoMicrophone, errAudioConversion
         // hidden main menu
@@ -104,6 +104,8 @@ public enum L {
         .menuGrantAccessibility: "Allow pasting (Accessibility)…",
         .menuPolishFailed: "Polish isn't working",
         .menuUpdateAvailable: "Update available: %@…",
+        .menuUpdateTo: "Update to %@…",
+        .menuUpdateInstallsSoon: "Installing %@ soon…",
         .menuResetError: "Reset error",
         .menuQuit: "Quit",
         .errModel: "Model: %@",
@@ -268,6 +270,8 @@ public enum L {
         .menuGrantAccessibility: "Разрешить вставку (Универсальный доступ)…",
         .menuPolishFailed: "Полировка не работает",
         .menuUpdateAvailable: "Доступно обновление %@…",
+        .menuUpdateTo: "Обновить до %@…",
+        .menuUpdateInstallsSoon: "Скоро установится %@…",
         .menuResetError: "Сбросить ошибку",
         .menuQuit: "Выход",
         .errModel: "Модель: %@",

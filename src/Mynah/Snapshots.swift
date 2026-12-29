@@ -175,21 +175,27 @@ enum Snapshots {
         }
 
         // The menu-bar menu: the same items the app shows (StatusMenu), drawn like an NSMenu.
-        let menus: [(String, Bool, Bool, Bool, String?)] = [
-            ("menu-1-ready", true, true, false, nil),
-            ("menu-4-no-accessibility-no-history", false, false, false, nil),
-            ("menu-5-polish-failed", true, true, true, nil),
-            ("menu-6-update-available", true, true, false, "0.8.1"),  // a scheduled check found 0.8.1 (0.8.0)
-            ("menu-7-update-and-polish-failed", true, true, true, "0.8.1"),
+        // Each in a light and a dark menu (0.8.7).
+        let menus: [(String, Bool, Bool, Bool, String?, String?)] = [
+            ("menu-1-ready", true, true, false, nil, nil),
+            ("menu-4-no-accessibility-no-history", false, false, false, nil, nil),
+            ("menu-5-polish-failed", true, true, true, nil, nil),
+            ("menu-6-update-available", true, true, false, "0.8.7", nil),  // a scheduled check found 0.8.7 (0.8.0)
+            ("menu-7-update-and-polish-failed", true, true, true, "0.8.7", nil),
+            ("menu-8-update-installs-soon", true, true, false, nil, "0.8.7"),  // installs itself when idle (0.8.7)
         ]
-        for (name, withHistory, trusted, polishFailed, update) in menus {
-            for lang in AppLanguage.allCases {
-                let keys = L.f(.tapOrHold, lang, HotkeyConfig.dictate.label)
-                let input = StatusMenu.Input(
-                    status: L.f(.ready, lang, keys), recent: withHistory ? history.entries.map(\.text) : [],
-                    accessibilityTrusted: trusted, polishFailed: polishFailed, update: update)
-                write(MenuMock(items: StatusMenu.items(input, lang), lang: lang, update: update), size: MenuMock.size,
-                      background: .clear, to: dir.appendingPathComponent("\(name)-\(lang.rawValue).png"))
+        for (name, withHistory, trusted, polishFailed, update, installing) in menus {
+            for (theme, appearance) in [("light", NSAppearance.Name.aqua), ("dark", NSAppearance.Name.darkAqua)] {
+                for lang in AppLanguage.allCases {
+                    let keys = L.f(.tapOrHold, lang, HotkeyConfig.dictate.label)
+                    let input = StatusMenu.Input(
+                        status: L.f(.ready, lang, keys), recent: withHistory ? history.entries.map(\.text) : [],
+                        accessibilityTrusted: trusted, polishFailed: polishFailed, update: update,
+                        installingUpdate: installing)
+                    write(MenuMock(items: StatusMenu.items(input, lang), lang: lang, update: update ?? installing),
+                          size: MenuMock.size, background: .clear, appearance: appearance,
+                          to: dir.appendingPathComponent("\(name)-\(theme)-\(lang.rawValue).png"))
+                }
             }
         }
 
@@ -261,7 +267,7 @@ enum Snapshots {
 
     /// Opaque white background with a margin, so the picture reads on a dark page too.
     private static func write(_ view: some View, size: CGSize, background: Color = Color(nsColor: .windowBackgroundColor),
-                              to url: URL) {
+                              appearance: NSAppearance.Name = .aqua, to url: URL) {
         let margin: CGFloat = 24
         let framed = view.frame(width: size.width, height: size.height)
             .background(background)
@@ -272,7 +278,7 @@ enum Snapshots {
         let hosting = NSHostingView(rootView: framed)
         hosting.frame = full
         let window = NSWindow(contentRect: full, styleMask: [.borderless], backing: .buffered, defer: false)
-        window.appearance = NSAppearance(named: .aqua)
+        window.appearance = NSAppearance(named: appearance)
         window.contentView = hosting
         hosting.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.4))
@@ -413,8 +419,10 @@ private struct MockSettingsWindow: View {
     }
 }
 /// The menu-bar menu drawn like an NSMenu (an NSMenu cannot be rendered offscreen): the StatusMenu items the app shows,
-/// menu font, greyed-out info lines, ✓ for a checked item, › for a submenu, ⌘ shortcuts on the right.
+/// menu font, greyed-out info lines, ✓ for a checked item, › for a submenu, ⌘ shortcuts on the right, the update item
+/// bold in the accent colour; light or dark from the window's appearance.
 private struct MenuMock: View {
+    @Environment(\.colorScheme) private var scheme
     static let size = CGSize(width: 380, height: 420)
     let items: [StatusMenu.Item]
     let lang: AppLanguage
@@ -426,8 +434,8 @@ private struct MenuMock: View {
         }
         .padding(.vertical, 5)
         .frame(width: 300)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Color(white: 0.96)))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.black.opacity(0.12)))
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color(white: scheme == .dark ? 0.17 : 0.96)))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(scheme == .dark ? Color.white.opacity(0.18) : Color.black.opacity(0.12)))
         .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
         .frame(width: Self.size.width, height: Self.size.height, alignment: .top)
         .padding(.top, 6)
@@ -442,19 +450,22 @@ private struct MenuMock: View {
         case .recent(let title, _):
             line(title)
         case .action(let action):
-            line(action.title(lang, version: update), trailing: action.keyEquivalent.isEmpty ? nil : "⌘" + action.keyEquivalent)
+            line(action.title(lang, version: update), highlighted: action.isHighlighted,
+                 trailing: action.keyEquivalent.isEmpty ? nil : "⌘" + action.keyEquivalent)
         }
     }
 
-    private func line(_ text: String, checked: Bool = false, enabled: Bool = true, trailing: String? = nil) -> some View {
+    private func line(_ text: String, checked: Bool = false, enabled: Bool = true, highlighted: Bool = false,
+                      trailing: String? = nil) -> some View {
         HStack(spacing: 0) {
             Text(checked ? "✓" : "").frame(width: 20)
             Text(text).lineLimit(1)
             Spacer(minLength: 12)
             if let trailing { Text(trailing).foregroundStyle(.secondary) }
         }
-        .font(.system(size: 13))
-        .foregroundStyle(enabled ? Color.primary : Color.secondary.opacity(0.7))
+        .font(.system(size: 13, weight: highlighted ? .bold : .regular))
+        .foregroundStyle(highlighted ? Color(nsColor: .controlAccentColor)
+                         : enabled ? Color.primary : Color.secondary.opacity(0.7))
         .padding(.leading, 4).padding(.trailing, 14)
         .frame(height: 22)
     }

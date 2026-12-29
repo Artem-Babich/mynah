@@ -2,9 +2,10 @@
 // User story (0.8.0, R54, R16): Mynah lives in the menu bar, so Sparkle's own window for an update found on a
 // schedule would open behind my other windows and I would never see it. Instead, when a scheduled check (at launch
 // and then every hour) finds a new version, nothing pops up: a small dot in the system accent colour appears on the
-// menu-bar icon, and right under the status the menu says «⬆︎ Update available: 0.8.1…» («⬆︎ Доступно обновление
-// 0.8.1…»). Clicking it opens Sparkle's standard window for that version (Install / Remind Me Later / Skip This
-// Version). The dot and the item go away when the update is installed, when I skip this version, or when I chose
+// menu-bar icon, and the menu's «Check for Updates…» item turns into «⬆︎ Update to 0.8.1…» («⬆︎ Обновить до
+// 0.8.1…», 0.8.7: was a separate «⬆︎ Update available: 0.8.1…» under the status, see UpdateMenuItemTests). Clicking
+// it opens Sparkle's standard window for that version (Install / Remind Me Later / Skip This Version). The dot and
+// the item go away when the update is installed, when I skip this version, or when I chose
 // Remind Me Later — then they come back at the next scheduled check that finds the update. «Check for Updates…»
 // works as before: Sparkle shows its window right away, with no dot. Since nothing pops up by itself, a recording
 // or a dictation is never interrupted by an update.
@@ -61,23 +62,12 @@ struct UpdateNoticeTests {
         #expect(notice.showsDot)
     }
 
-    @Test("the item «⬆︎ Update available: 0.8.1…» sits right under the status, above the polish warning",
-          arguments: AppLanguage.allCases)
-    func menuItemUnderStatus(_ lang: AppLanguage) {
-        let items = StatusMenu.items(StatusMenu.Input(status: "Ready", polishFailed: true, update: "0.8.1"), lang)
-        #expect(Array(items.prefix(3)) == [.info("Ready"), .action(.update), .action(.polishFailed)])
-        #expect(items.contains(.action(.checkForUpdates)), "«Check for Updates…» stays")
-    }
-
-    @Test("the item reads «⬆︎ Update available: 0.8.1…» in English and «⬆︎ Доступно обновление 0.8.1…» in Russian")
-    func menuItemTitle() {
-        #expect(StatusMenu.Action.update.title(.en, version: "0.8.1") == "⬆︎ Update available: 0.8.1…")
-        #expect(StatusMenu.Action.update.title(.ru, version: "0.8.1") == "⬆︎ Доступно обновление 0.8.1…")
-    }
+    // 0.8.7: «menuItemUnderStatus» and «menuItemTitle» (the item under the status, «⬆︎ Update available: 0.8.1…»)
+    // are replaced by UpdateMenuItemTests: the item now takes the place of «Check for Updates…».
 
     @Test("other items keep their titles when a version is passed")
     func otherTitlesUnchanged() {
-        for action in StatusMenu.Action.allCases where action != .update {
+        for action in StatusMenu.Action.allCases where ![.update, .updateInstallsSoon].contains(action) {
             #expect(action.title(.en, version: "0.8.1") == action.title(.en))
         }
     }
