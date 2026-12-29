@@ -53,7 +53,7 @@ final class Updater: NSObject, SPUStandardUserDriverDelegate, SPUUpdaterDelegate
         }
     }
 
-    /// «Check for Updates…» and «⬆︎ Update available: …»: an update a scheduled check found is brought up in focus.
+    /// «Check for Updates…» and the update items in its place (0.8.7): an update Mynah knows about is brought up in focus.
     @objc func checkForUpdates(_ sender: Any?) {
         // A menu-bar app is not active, so bring Sparkle's window to the front.
         NSApp.activate(ignoringOtherApps: true)
@@ -199,7 +199,9 @@ extension Updater {
         print("dot: \(updater.notice.showsDot), version: \(updater.notice.version ?? "none")")
         for lang in AppLanguage.allCases {
             let items = StatusMenu.items(StatusMenu.Input(status: "Ready", update: updater.notice.version), lang)
-            if case .action(let action) = items[1] { print("menu[1] \(lang.rawValue): \(action.title(lang, version: updater.notice.version))") }
+            if items.contains(.action(.update)) {
+                print("menu \(lang.rawValue): \(StatusMenu.Action.update.title(lang, version: updater.notice.version))")
+            }
         }
         print("visible windows: \(NSApp.windows.filter(\.isVisible).map { $0.title.isEmpty ? "\(type(of: $0))" : $0.title })")
         exit(updater.notice.showsDot ? 0 : 1)

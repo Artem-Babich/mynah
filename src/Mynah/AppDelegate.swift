@@ -591,7 +591,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             case .error: return ("exclamationmark.triangle", .systemOrange)
             }
         }()
-        // A scheduled check found an update (0.8.0): a dot on the icon, «⬆︎ Update available: …» in the menu.
+        // A scheduled check found an update (0.8.0): a dot on the icon, «⬆︎ Update to …» in the menu (0.8.7).
         let update = updater?.notice.version
         StatusIcon.apply(to: button, symbol: symbol, tint: tint, dot: update != nil,
                          accessibilityLabel: update.map { "Mynah, " + L.f(.menuUpdateAvailable, L.current, $0) } ?? "Mynah")
@@ -624,8 +624,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let input = StatusMenu.Input(
             status: statusText, hotkeyWarning: hotkeyWarning, recent: historyModel.entries.prefix(10).map(\.text),
             accessibilityTrusted: Paster.isTrusted, hasError: hasError, polishFailed: polish.state.canRetry,
-            update: updater.notice.version)
+            update: updater.notice.version, installingUpdate: updater.notice.installing)
         for item in StatusMenu.items(input) { menu.addItem(menuItem(item)) }
+    }
+
+    /// The update item is drawn in the accent colour (0.8.7); the menu's highlight is that colour too, so while the
+    /// pointer is on it the text turns to the usual highlighted-text colour.
+    func menu(_ menu: NSMenu, willHighlight item: NSMenuItem?) {
+        for entry in menu.items {
+            guard let action = entry.representedObject as? StatusMenu.Action, action.isHighlighted else { continue }
+            entry.attributedTitle = highlightedTitle(entry.title, hovered: entry === item)
+        }
+    }
+
+    private func highlightedTitle(_ title: String, hovered: Bool) -> NSAttributedString {
+        let size = NSFont.menuFont(ofSize: 0).pointSize
+        return NSAttributedString(string: title, attributes: [
+            .font: NSFont.boldSystemFont(ofSize: size),
+            .foregroundColor: hovered ? NSColor.selectedMenuItemTextColor : NSColor.controlAccentColor,
+        ])
     }
 
     private func menuItem(_ item: StatusMenu.Item) -> NSMenuItem {
@@ -643,9 +660,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             recent.toolTip = text
             return recent
         case .action(let action):
-            let entry = NSMenuItem(title: action.title(version: updater.notice.version), action: selector(action),
+            let version = action == .updateInstallsSoon ? updater.notice.installing : updater.notice.version
+            let entry = NSMenuItem(title: action.title(version: version), action: selector(action),
                                    keyEquivalent: action.keyEquivalent)
-            entry.target = action == .checkForUpdates || action == .update ? updater : self
+            entry.target = [.checkForUpdates, .update, .updateInstallsSoon].contains(action) ? updater : self
+            if action.isHighlighted {  // bold, accent colour (0.8.7)
+                entry.representedObject = action
+                entry.attributedTitle = highlightedTitle(entry.title, hovered: false)
+            }
             return entry
         }
     }
@@ -654,8 +676,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         switch action {
         case .settings: return #selector(openSettings)
         case .howToUse: return #selector(openWelcome)
-        // The update item brings up Sparkle's window for the update a scheduled check found.
-        case .checkForUpdates, .update: return #selector(Updater.checkForUpdates(_:))
+        // The update items bring up Sparkle's window for the update Mynah knows about.
+        case .checkForUpdates, .update, .updateInstallsSoon: return #selector(Updater.checkForUpdates(_:))
         case .grantAccessibility: return #selector(openAccessibility)
         case .resetError: return #selector(clearError)
         case .quit: return #selector(quit)

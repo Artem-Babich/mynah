@@ -38,10 +38,11 @@ brew install --cask mynah
 
 **Updates**: Mynah checks for a new version at launch and then every hour (since 0.8.0; once a day since 0.5.0).
 By default it never installs without asking: when there is one, a small dot appears on the menu-bar icon and the menu
-says **⬆︎ Update available: <version>…**; click it to install, be reminded later or skip that version. With
-Settings → General → **Install updates automatically** on (0.8.4) it downloads the update in the background and
-restarts into it by itself when you are not dictating, with no window and no dot. Menu bar →
-**Check for Updates…** checks right away. Updating from 0.4.0 or older: `brew upgrade --cask mynah` or download the DMG once more.
+item **Check for Updates…** turns into a highlighted **⬆︎ Update to <version>…**; click it to install, be reminded
+later or skip that version. With Settings → General → **Install updates automatically** on (0.8.4) it downloads the
+update in the background and restarts into it by itself when you are not dictating, with no window and no dot; until
+then the menu says **⬆︎ <version> will install automatically…**. Menu bar → **Check for Updates…** checks right away.
+Updating from 0.4.0 or older: `brew upgrade --cask mynah` or download the DMG once more.
 
 ## Build from source
 ```bash

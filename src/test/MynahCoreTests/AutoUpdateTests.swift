@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // User story (0.8.4, R54): in Settings → General → Application there is a switch «Install updates automatically»
 // («Устанавливать обновления автоматически»), off by default. With it off nothing changes: an update found by a
-// scheduled check shows the dot on the icon and «⬆︎ Update available: …» in the menu, and installs when I click it.
+// scheduled check shows the dot on the icon and «⬆︎ Update to …» in the menu, and installs when I click it.
 // With it on, Mynah downloads a new version in the background and installs it by itself, with no Sparkle window:
 // Mynah lives in the menu bar and is almost never quit, so it does not wait for a quit — it relaunches into the new
 // version as soon as it is idle. Idle means: no recording, recognition, polish or paste is going on, no model is
 // downloading and no Mynah window (Settings, Welcome) is open; and it stayed so for a few seconds, so a dictation I
 // start right after the previous one is never cut. If I am dictating, it waits for the dictation to end. While the
-// update installs itself there is no dot and no update item; if the install fails, the dot and the item come back
+// update installs itself there is no dot, and the menu says «⬆︎ … will install automatically…» (0.8.7, was: no update item;
+// see UpdateMenuItemTests); if the install fails, the dot and «⬆︎ Update to …» come back
 // (so I can install by hand) and the error goes to the log. My settings and history are files, so nothing is lost
 // across the relaunch. Turning the switch off while an update waits brings the dot and the item back.
 
@@ -154,7 +155,7 @@ struct AutoInstallTests {
 
 @Suite("Automatic updates: dot and menu item (0.8.4)")
 struct AutoUpdateNoticeTests {
-    @Test("an update that installs itself shows no dot and no update item")
+    @Test("an update that installs itself shows no dot and no «⬆︎ Update to …» item")
     func noDotWhileInstallingItself() {
         var notice = UpdateNotice()
         notice.autoInstallPending(version: "0.8.5")
@@ -172,7 +173,7 @@ struct AutoUpdateNoticeTests {
         #expect(!notice.showsDot)
     }
 
-    @Test("when the automatic install fails, the dot and «⬆︎ Update available: 0.8.5…» come back",
+    @Test("when the automatic install fails, the dot and «⬆︎ Update to 0.8.5…» (in place of «Check for Updates…») come back",
           arguments: AppLanguage.allCases)
     func failureBringsDotBack(_ lang: AppLanguage) {
         var notice = UpdateNotice()
@@ -181,7 +182,8 @@ struct AutoUpdateNoticeTests {
         #expect(notice.showsDot)
         #expect(notice.version == "0.8.5")
         let items = StatusMenu.items(StatusMenu.Input(status: "Ready", update: notice.version), lang)
-        #expect(Array(items.prefix(2)) == [.info("Ready"), .action(.update)])
+        #expect(items.contains(.action(.update)))
+        #expect(!items.contains(.action(.checkForUpdates)))
     }
 }
 
